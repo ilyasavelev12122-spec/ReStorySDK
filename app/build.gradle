@@ -1,18 +1,20 @@
-apply plugin: 'com.android.application'
-apply plugin: 'org.jetbrains.kotlin.android'
-
-android {
-    namespace 'com.restory.lite'
-    compileSdk 34
-    defaultConfig {
-        applicationId "com.restory.lite"
-        minSdk 21
-        targetSdk 34
-        versionCode 1
-        versionName "1.0"
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    plugins {
+        id 'com.android.application' version '8.1.4'
+        id 'org.jetbrains.kotlin.android' version '1.9.22'
     }
 }
-
-dependencies {
-    implementation "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
 }
+rootProject.name = "ReStoryLite"
+include ':app'
