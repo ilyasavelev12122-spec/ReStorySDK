@@ -172,10 +172,10 @@ class GameView(ctx: Context) : View(ctx) {
         wires.clear()
 
         val c = caseRect
-        val bw = c.width() * 0.55f
-        val bh = c.height() * 0.40f
-        val bx = c.centerX() - bw / 2f
-        val by = c.centerY() - bh / 2f
+        val bw: Float = c.width() * 0.55f
+        val bh: Float = c.height() * 0.40f
+        val bx: Float = c.centerX() - bw / 2f
+        val by: Float = c.centerY() - bh / 2f
 
         screwPoints.add(Pair(bx + 20f, by + 20f))
         screwPoints.add(Pair(bx + bw - 20f, by + 20f))
@@ -184,7 +184,9 @@ class GameView(ctx: Context) : View(ctx) {
 
         val solderStep: Float = (bw - 80f) / (solderCount - 1).toFloat()
         for (i in 0 until solderCount) {
-            solderPoints.add(Pair(bx + 40f + i * solderStep, by + bh * 0.7f))
+            val px: Float = bx + 40f + i * solderStep
+            val py: Float = by + bh * 0.7f
+            solderPoints.add(Pair(px, py))
         }
 
         latchPoints.add(Pair(c.left + c.width() * 0.2f, c.top + c.height() * 0.35f))
@@ -196,10 +198,10 @@ class GameView(ctx: Context) : View(ctx) {
             Color.rgb(230, 200, 70)
         )
         for (i in 0 until wireCount) {
-            val ax = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
-            val ay = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
-            val bx2 = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
-            val by2 = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
+            val ax: Float = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
+            val ay: Float = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
+            val bx2: Float = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
+            val by2: Float = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
             wires.add(WirePair(ax, ay, bx2, by2, colors[i]))
         }
 
@@ -231,7 +233,7 @@ class GameView(ctx: Context) : View(ctx) {
 
         canvas.drawColor(Color.rgb(14, 16, 22))
 
-        // стол с тенью
+        // стол
         paint.color = Color.rgb(52, 42, 32)
         canvas.drawRect(tableRect, paint)
         paint.color = Color.rgb(70, 56, 42)
@@ -254,13 +256,12 @@ class GameView(ctx: Context) : View(ctx) {
         canvas.drawText("ДЕТАЛИ", panelRect.left + 18f, panelRect.top + h * 0.07f, paint)
         canvas.drawText("СТОЛ", 18f, h * 0.95f, paint)
 
+        // подсказка с лёгким свечением
+        paint.color = Color.argb(35, 120, 180, 255)
+        canvas.drawRect(10f, h * 0.045f, w * 0.68f, h * 0.10f, paint)
         paint.color = Color.rgb(190, 200, 220)
         paint.textSize = h * 0.038f
         canvas.drawText(hintText(), 18f, h * 0.08f, paint)
-
-        // легкое свечение подсказки
-        paint.color = Color.argb(40, 120, 180, 255)
-        canvas.drawRect(10f, h * 0.045f, w * 0.68f, h * 0.10f, paint)
 
         drawConsoleBody(canvas, caseRect)
 
@@ -283,7 +284,6 @@ class GameView(ctx: Context) : View(ctx) {
     }
 
     private fun drawConsoleBody(canvas: Canvas, r: RectF) {
-        // тень
         shadow.color = Color.argb(100, 0, 0, 0)
         canvas.drawRoundRect(RectF(r.left + 8f, r.top + 10f, r.right + 8f, r.bottom + 10f), 30f, 30f, shadow)
 
@@ -298,7 +298,6 @@ class GameView(ctx: Context) : View(ctx) {
         paint.color = Color.rgb(42, 45, 53)
         canvas.drawRoundRect(inner, 30f, 30f, paint)
 
-        // блик сверху
         paint.color = Color.rgb(70, 74, 86)
         canvas.drawRoundRect(RectF(inner.left + 10f, inner.top + 6f, inner.right - 10f, inner.top + 16f), 6f, 6f, paint)
         paint.color = Color.argb(40, 255, 255, 255)
