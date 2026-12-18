@@ -150,7 +150,7 @@ class GameView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         panelRect.set(w * 0.72f, h * 0.04f, w * 0.98f, h * 0.96f);
         tableRect.set(0f, h * 0.66f, w, h);
-        caseRect.set(w * 0.18f, h * 0.12f, w * 0.59f, h * 0.62f);
+        caseRect.set(w * 0.16f, h * 0.12f, w * 0.62f, h * 0.62f);
         layoutParts();
         layoutMinis();
     }
@@ -554,7 +554,6 @@ class GameView extends View {
                 for (int i = parts.size() - 1; i >= 0; i--) {
                     DragPart p = parts.get(i);
                     if (p.placed || !ids.contains(p.id)) continue;
-                    // Увеличенный хитбокс для удобства
                     if (x >= p.x - 10 && x <= p.x + p.w + 10 && y >= p.y - 10 && y <= p.y + p.h + 10) {
                         dragIndex = i;
                         dragDx = x - p.x;
@@ -657,4 +656,4 @@ class GameView extends View {
         }
         layoutParts();
     }
-                }
+                        }
