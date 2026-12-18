@@ -32,7 +32,6 @@ class GameView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    // Меню
     private boolean inMenu = true;
     private final RectF playBtn = new RectF();
 
@@ -99,6 +98,7 @@ class GameView extends View {
     private float lidAnim = 1f;
     private int homePage = 0;
     private float swipeDx = 0f;
+    private float swipeStartX = 0f;
     private boolean powered = false;
 
     public GameView(Context ctx) {
@@ -413,7 +413,6 @@ class GameView extends View {
         canvas.drawRect(0, 0, w, h, paint);
         paint.setShader(null);
 
-        // Заголовок
         paint.setColor(Color.rgb(235, 242, 255));
         paint.setTextSize(h * 0.11f);
         canvas.drawText("ReStory", w * 0.5f - h * 0.27f, h * 0.34f, paint);
@@ -422,7 +421,6 @@ class GameView extends View {
         paint.setTextSize(h * 0.045f);
         canvas.drawText("FLIPSTATION BUILD SIMULATOR", w * 0.5f - h * 0.30f, h * 0.42f, paint);
 
-        // Кнопка ИГРАТЬ
         paint.setColor(Color.argb((int)(40 + 40 * time), 70, 180, 255));
         canvas.drawRoundRect(new RectF(playBtn.left - 6f, playBtn.top - 6f,
                 playBtn.right + 6f, playBtn.bottom + 6f), 16f, 16f, paint);
@@ -447,26 +445,27 @@ class GameView extends View {
         RectF c = caseRect;
         float lowTop = c.top + c.height() * 0.52f;
 
+        // Нижняя часть (всегда белая)
         RectF low = new RectF(c.left, lowTop, c.right, c.bottom);
         shadow.setColor(Color.argb(120, 0, 0, 0));
         canvas.drawRoundRect(new RectF(low.left + 6f, low.top + 10f, low.right + 6f, low.bottom + 10f), 16f, 16f, shadow);
         paint.setShader(new LinearGradient(low.left, low.top, low.right, low.bottom,
-                Color.rgb(252, 253, 255), Color.rgb(222, 225, 232), Shader.TileMode.CLAMP));
+                Color.rgb(255, 255, 255), Color.rgb(228, 231, 238), Shader.TileMode.CLAMP));
         canvas.drawRoundRect(low, 16f, 16f, paint);
         paint.setShader(null);
         paint.setColor(Color.rgb(180, 185, 195));
         canvas.drawRoundRect(low, 16f, 16f, stroke);
 
-        paint.setColor(powered ? Color.rgb(80, 230, 120) : Color.rgb(70, 74, 80));
+        // LED
+        paint.setColor(Color.rgb(80, 230, 120));
         canvas.drawCircle(low.right - 16f, low.top + 14f, 4f, paint);
-        if (powered) {
-            paint.setColor(Color.argb(90, 80, 230, 120));
-            canvas.drawCircle(low.right - 16f, low.top + 14f, 9f + 3f * time, paint);
-        }
+        paint.setColor(Color.argb(90, 80, 230, 120));
+        canvas.drawCircle(low.right - 16f, low.top + 14f, 9f + 3f * time, paint);
 
         drawSpeakersAndPadsPlaced(canvas, c, lowTop);
         drawBottomScreenLive(canvas, c, lowTop);
 
+        // Шарнир
         float midY = c.top + c.height() * 0.50f;
         paint.setShader(new LinearGradient(0, midY - 6f, 0, midY + 6f,
                 Color.rgb(220, 224, 232), Color.rgb(150, 155, 168), Shader.TileMode.CLAMP));
@@ -474,20 +473,26 @@ class GameView extends View {
                 c.centerX() + c.width()*0.24f, midY + 6f), 6f, 6f, paint);
         paint.setShader(null);
 
-        float openScale = lidOpen ? 1f : lidAnim;
-        float topH = c.height() * 0.47f * (0.25f + 0.75f * openScale);
-        RectF top = new RectF(c.left + c.width()*0.04f, c.top + (c.height()*0.47f - topH),
-                c.right - c.width()*0.04f, c.top + c.height()*0.47f);
+        // Верхняя часть — корректное закрытие (складывается вниз на нижнюю часть)
+        float open = lidOpen ? 1f : lidAnim;
+        float baseTop = c.top;
+        float fullH = c.height() * 0.47f;
+        float foldedH = c.height() * 0.10f; // высота сложенной крышки
+        float topH = foldedH + (fullH - foldedH) * open;
+        float topBottomY = c.top + fullH;
+        float topTopY = topBottomY - topH;
+
+        RectF top = new RectF(c.left + c.width()*0.04f, topTopY, c.right - c.width()*0.04f, topBottomY);
         shadow.setColor(Color.argb(120, 0, 0, 0));
         canvas.drawRoundRect(new RectF(top.left + 6f, top.top + 8f, top.right + 6f, top.bottom + 8f), 16f, 16f, shadow);
         paint.setShader(new LinearGradient(top.left, top.top, top.right, top.bottom,
-                Color.rgb(255, 255, 255), Color.rgb(228, 231, 238), Shader.TileMode.CLAMP));
+                Color.rgb(255, 255, 255), Color.rgb(232, 235, 242), Shader.TileMode.CLAMP));
         canvas.drawRoundRect(top, 16f, 16f, paint);
         paint.setShader(null);
         paint.setColor(Color.rgb(185, 190, 200));
         canvas.drawRoundRect(top, 16f, 16f, stroke);
 
-        if (openScale > 0.3f) drawTopScreenLive(canvas, top);
+        if (open > 0.4f) drawTopScreenLive(canvas, top);
 
         paint.setColor(Color.argb(70, 120, 180, 255));
         canvas.drawRoundRect(new RectF(10f, h * 0.90f, w * 0.70f, h * 0.97f), 8f, 8f, paint);
@@ -600,7 +605,7 @@ class GameView extends View {
             shadow.setColor(Color.argb(120, 0, 0, 0));
             canvas.drawRoundRect(new RectF(low.left + 6f, low.top + 8f, low.right + 6f, low.bottom + 8f), 16f, 16f, shadow);
             paint.setShader(new LinearGradient(low.left, low.top, low.right, low.bottom,
-                    Color.rgb(252, 253, 255), Color.rgb(225, 228, 235), Shader.TileMode.CLAMP));
+                    Color.rgb(255, 255, 255), Color.rgb(228, 231, 238), Shader.TileMode.CLAMP));
             canvas.drawRoundRect(low, 16f, 16f, paint);
             paint.setShader(null);
             paint.setColor(Color.rgb(180, 185, 195));
@@ -613,7 +618,7 @@ class GameView extends View {
             }
             paint.setColor(Color.rgb(120, 125, 135));
             paint.setTextSize(r.height() * 0.032f);
-            canvas.drawText("FlipStation", low.centerX() - r.width()*0.10f, low.bottom - low.height()*0.08f, paint);
+            canvas.drawText("FlipStation", low.left + low.width()*0.42f, low.bottom - low.height()*0.08f, paint);
         }
 
         if (hingePlaced) {
@@ -633,7 +638,7 @@ class GameView extends View {
             shadow.setColor(Color.argb(120, 0, 0, 0));
             canvas.drawRoundRect(new RectF(top.left + 6f, top.top + 8f, top.right + 6f, top.bottom + 8f), 16f, 16f, shadow);
             paint.setShader(new LinearGradient(top.left, top.top, top.right, top.bottom,
-                    Color.rgb(255, 255, 255), Color.rgb(230, 233, 240), Shader.TileMode.CLAMP));
+                    Color.rgb(255, 255, 255), Color.rgb(232, 235, 242), Shader.TileMode.CLAMP));
             canvas.drawRoundRect(top, 16f, 16f, paint);
             paint.setShader(null);
             paint.setColor(Color.rgb(185, 190, 200));
@@ -1014,9 +1019,10 @@ class GameView extends View {
                     animateLid();
                     return true;
                 }
-                swipeDx = x;
+                swipeStartX = x;
+                swipeDx = 0f;
             } else if (action == MotionEvent.ACTION_MOVE) {
-                swipeDx = x - swipeDx;
+                swipeDx = x - swipeStartX;
             } else if (action == MotionEvent.ACTION_UP) {
                 if (Math.abs(swipeDx) > 40f) {
                     homePage += swipeDx < 0 ? 1 : -1;
@@ -1036,7 +1042,7 @@ class GameView extends View {
                     stage = ST_POWERED;
                     powered = true;
                     lidOpen = true;
-                    animateLid();
+                    lidAnim = 1f;
                     invalidate();
                 }
                 return true;
@@ -1055,9 +1061,10 @@ class GameView extends View {
                     }
                 }
             } else if (stage == ST_SCREW) {
+                // ТОЧНОЕ нажатие только по винту
                 for (int i = 0; i < screwPoints.size(); i++) {
                     float sx = screwPoints.get(i)[0], sy = screwPoints.get(i)[1];
-                    if (Math.hypot(x - sx, y - sy) < 30f) {
+                    if (Math.hypot(x - sx, y - sy) < 18f && i == screwsDone) {
                         screwsDone++;
                         if (screwsDone >= screwCount) {
                             stage = ST_BATTERY;
@@ -1132,7 +1139,7 @@ class GameView extends View {
         float from = lidAnim;
         float to = lidOpen ? 1f : 0f;
         ValueAnimator anim = ValueAnimator.ofFloat(from, to);
-        anim.setDuration(250);
+        anim.setDuration(280);
         anim.addUpdateListener(a -> {
             lidAnim = (float) a.getAnimatedValue();
             invalidate();
