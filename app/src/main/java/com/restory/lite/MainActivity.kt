@@ -66,7 +66,6 @@ class GameView(ctx: Context) : View(ctx) {
     private var dragDx = 0f
     private var dragDy = 0f
 
-    // мини-игры
     private var screwsDone = 0
     private val screwCount = 4
     private var solderDone = 0
@@ -74,7 +73,6 @@ class GameView(ctx: Context) : View(ctx) {
     private var flashProgress = 0
     private val flashNeed = 8
     private val flashSymbols = mutableListOf<Pair<Char, Boolean>>()
-    private var flashTime = 0f
     private var flashTargetIndex = -1
     private var wireDone = 0
     private val wireCount = 3
@@ -87,7 +85,6 @@ class GameView(ctx: Context) : View(ctx) {
     private val latchCount = 2
     private val rnd = Random(System.currentTimeMillis())
 
-    // области (вычисляются в onSizeChanged)
     private var caseRect = RectF()
     private var panelRect = RectF()
     private var tableRect = RectF()
@@ -95,7 +92,9 @@ class GameView(ctx: Context) : View(ctx) {
     private val solderPoints = mutableListOf<Pair<Float, Float>>()
     private val latchPoints = mutableListOf<Pair<Float, Float>>()
 
-    // общая подложка-градиент (рисуем 1 раз в Bitmap не будем — просто полосы)
+    // Анимация поворота камеры к монитору
+    private var camToMonitor = 0f
+
     init {
         parts.add(DragPart("back", "ЗАДНЯЯ КРЫШКА", w = 150f, h = 80f))
         parts.add(DragPart("board", "ПЛАТА", w = 140f, h = 80f))
@@ -172,25 +171,21 @@ class GameView(ctx: Context) : View(ctx) {
         val c = caseRect
         val bw = c.width() * 0.55f
         val bh = c.height() * 0.40f
-        val bx = c.centerX() - bw / 2
-        val by = c.centerY() - bh / 2
+        val bx = c.centerX() - bw / 2f
+        val by = c.centerY() - bh / 2f
 
-        // винты платы (внутри области консоли)
         screwPoints.add(Pair(bx + 20f, by + 20f))
         screwPoints.add(Pair(bx + bw - 20f, by + 20f))
         screwPoints.add(Pair(bx + 20f, by + bh - 20f))
         screwPoints.add(Pair(bx + bw - 20f, by + bh - 20f))
 
-        // контакты пайки
         for (i in 0 until solderCount) {
             solderPoints.add(Pair(bx + 40f + i * (bw - 80f) / (solderCount - 1), by + bh * 0.7f))
         }
 
-        // защёлки крышки
         latchPoints.add(Pair(c.left + c.width() * 0.2f, c.top + c.height() * 0.35f))
         latchPoints.add(Pair(c.left + c.width() * 0.8f, c.top + c.height() * 0.35f))
 
-        // провода: случайные пары внутри консоли
         val colors = intArrayOf(
             Color.rgb(220, 70, 70),
             Color.rgb(70, 170, 220),
@@ -199,12 +194,11 @@ class GameView(ctx: Context) : View(ctx) {
         for (i in 0 until wireCount) {
             val ax = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
             val ay = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
-            val bx = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
-            val by = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
-            wires.add(WirePair(ax, ay, bx, by, colors[i]))
+            val bx2 = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
+            val by2 = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
+            wires.add(WirePair(ax, ay, bx2, by2, colors[i]))
         }
 
-        // прошивка: сетка символов
         generateFlashGrid()
     }
 
@@ -221,32 +215,37 @@ class GameView(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
 
-        // фон
+        // плавный поворот камеры к монитору при прошивке
+        if (stage == Stage.FLASH && camToMonitor < 1f) {
+            camToMonitor += 0.04f
+            if (camToMonitor > 1f) camToMonitor = 1f
+            postInvalidateOnAnimation()
+        } else if (stage != Stage.FLASH && camToMonitor > 0f) {
+            camToMonitor -= 0.04f
+            if (camToMonitor < 0f) camToMonitor = 0f
+            postInvalidateOnAnimation()
+        }
+
         canvas.drawColor(Color.rgb(14, 16, 22))
 
-        // стол
         paint.color = Color.rgb(52, 42, 32)
         canvas.drawRect(tableRect, paint)
         paint.color = Color.rgb(70, 56, 42)
         canvas.drawRect(0f, h * 0.66f, w, h * 0.68f, paint)
 
-        // верстак-подложка
         paint.color = Color.rgb(24, 27, 35)
         canvas.drawRect(0f, 0f, w * 0.69f, h * 0.66f, paint)
 
-        // панель деталей
         paint.color = Color.rgb(32, 36, 48)
         canvas.drawRect(panelRect, paint)
         paint.color = Color.rgb(50, 56, 74)
         canvas.drawRect(panelRect.left, panelRect.top, panelRect.right, panelRect.top + 4f, paint)
 
-        // заголовки
         paint.color = Color.WHITE
         paint.textSize = h * 0.055f
         canvas.drawText("ДЕТАЛИ", panelRect.left + 18f, panelRect.top + h * 0.07f, paint)
         canvas.drawText("СТОЛ", 18f, h * 0.95f, paint)
 
-        // подсказка
         paint.color = Color.rgb(190, 200, 220)
         paint.textSize = h * 0.038f
         canvas.drawText(hintText(), 18f, h * 0.08f, paint)
@@ -254,40 +253,37 @@ class GameView(ctx: Context) : View(ctx) {
         // корпус консоли
         drawConsoleBody(canvas, caseRect)
 
-        // размещённые детали
         for (p in parts) if (p.placed) drawPlaced(canvas, p)
 
-        // мини-игры внутри консоли
         when (stage) {
             Stage.BOARD_SCREW -> drawScrews(canvas)
             Stage.SOLDER -> drawSolder(canvas)
-            Stage.FLASH -> drawFlash(canvas)
             Stage.WIRES -> drawWires(canvas)
             Stage.SCREEN_CABLE -> drawCable(canvas)
             Stage.TOP_COVER_LATCH -> drawLatches(canvas)
             else -> {}
         }
 
-        // перетаскиваемые детали в панели
         for (p in parts) if (!p.placed && p.id in currentDragIds(stage)) drawDraggable(canvas, p)
+
+        // окно прошивки поверх всего, с анимацией
+        if (camToMonitor > 0.01f) {
+            drawFlashOverlay(canvas, w, h, camToMonitor)
+        }
     }
 
     private fun drawConsoleBody(canvas: Canvas, r: RectF) {
         val p = Path()
-        // Задняя подложка-корпус (как PSP, менее детально)
         p.addRoundRect(RectF(r.left + r.width() * 0.10f, r.top + r.height() * 0.08f, r.right - r.width() * 0.10f, r.bottom - r.height() * 0.08f), 40f, 40f, Path.Direction.CW)
-        // "ушки" слева/справа
         p.addRoundRect(RectF(r.left, r.top + r.height() * 0.15f, r.left + r.width() * 0.18f, r.bottom - r.height() * 0.15f), 30f, 30f, Path.Direction.CW)
         p.addRoundRect(RectF(r.right - r.width() * 0.18f, r.top + r.height() * 0.15f, r.right, r.bottom - r.height() * 0.15f), 30f, 30f, Path.Direction.CW)
         paint.color = Color.rgb(28, 30, 36)
         canvas.drawPath(p, paint)
 
-        // внутренний корпус
         val inner = RectF(r.left + r.width() * 0.05f, r.top + r.height() * 0.10f, r.right - r.width() * 0.05f, r.bottom - r.height() * 0.10f)
         paint.color = Color.rgb(42, 45, 53)
         canvas.drawRoundRect(inner, 30f, 30f, paint)
 
-        // блик-полоса
         paint.color = Color.rgb(70, 74, 86)
         canvas.drawRoundRect(RectF(inner.left + 10f, inner.top + 6f, inner.right - 10f, inner.top + 16f), 6f, 6f, paint)
     }
@@ -330,16 +326,11 @@ class GameView(ctx: Context) : View(ctx) {
                 paint.color = Color.rgb(70, 100, 130)
                 canvas.drawRoundRect(RectF(sr.left + 6f, sr.top + 6f, sr.right - 6f, sr.bottom - 6f), 6f, 6f, stroke)
             }
-            "cross" -> {
-                val x = cx - bw * 0.55f; val y = cy - bh * 0.10f
-                drawDpad(canvas, x, y)
-            }
-            "cross2" -> {
-                val x = cx + bw * 0.55f; val y = cy - bh * 0.10f
-                drawFaceButtons(canvas, x, y)
-            }
+            "cross" -> drawDpad(canvas, cx - bw * 0.55f, cy - bh * 0.10f)
+            "cross2" -> drawFaceButtons(canvas, cx + bw * 0.55f, cy - bh * 0.10f)
             "stick" -> {
-                val x = cx - bw * 0.55f; val y = cy + bh * 0.55f
+                val x = cx - bw * 0.55f
+                val y = cy + bh * 0.55f
                 paint.color = Color.rgb(28, 28, 34)
                 canvas.drawCircle(x, y, 18f, paint)
                 paint.color = Color.rgb(80, 80, 95)
@@ -382,7 +373,6 @@ class GameView(ctx: Context) : View(ctx) {
 
     private fun drawDraggable(canvas: Canvas, p: DragPart) {
         val r = RectF(p.x, p.y, p.x + p.w, p.y + p.h)
-        // подложка детали
         paint.color = Color.rgb(45, 50, 64)
         canvas.drawRoundRect(r, 8f, 8f, paint)
         when (p.id) {
@@ -451,41 +441,16 @@ class GameView(ctx: Context) : View(ctx) {
         }
     }
 
-    private fun drawFlash(canvas: Canvas) {
-        // сетка символов, как в мини-игре расшифровки
-        val c = caseRect
-        val cols = 4
-        val rows = 3
-        val cw = c.width() * 0.13f
-        val ch = c.height() * 0.16f
-        val startX = c.centerX() - (cols * cw) / 2
-        val startY = c.centerY() - (rows * ch) / 2
-
-        for (i in flashSymbols.indices) {
-            val row = i / cols
-            val col = i % cols
-            val x = startX + col * cw
-            val y = startY + row * ch
-            val r = RectF(x + 4f, y + 4f, x + cw - 4f, y + ch - 4f)
-            paint.color = if (i == flashTargetIndex) Color.rgb(70, 120, 200) else Color.rgb(32, 36, 48)
-            canvas.drawRoundRect(r, 6f, 6f, paint)
-            paint.color = Color.WHITE
-            paint.textSize = ch * 0.5f
-            canvas.drawText(flashSymbols[i].first.toString(), x + cw / 2 - 8f, y + ch / 2 + 6f, paint)
-        }
-    }
-
     private fun drawWires(canvas: Canvas) {
         for (w in wires) {
-            paint.color = w.color
             if (w.done) {
+                paint.color = w.color
                 canvas.drawLine(w.ax, w.ay, w.bx, w.by, stroke)
             }
             paint.color = Color.rgb(210, 210, 220)
             canvas.drawCircle(w.ax, w.ay, 8f, paint)
             canvas.drawCircle(w.bx, w.by, 8f, paint)
         }
-        // активный провод
         if (activeWire >= 0) {
             val w = wires[activeWire]
             paint.color = w.color
@@ -514,6 +479,80 @@ class GameView(ctx: Context) : View(ctx) {
             paint.color = if (i < latchesDone) Color.rgb(80, 200, 110) else Color.rgb(220, 170, 60)
             canvas.drawCircle(x, y, 14f, paint)
         }
+    }
+
+    // ===== Окно прошивки в стиле Windows 7 =====
+    private fun drawFlashOverlay(canvas: Canvas, w: Float, h: Float, t: Float) {
+        val alpha = (t * 255).toInt()
+        paint.color = Color.argb((alpha * 0.55f).toInt(), 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, h, paint)
+
+        // окно
+        val winW = w * 0.62f
+        val winH = h * 0.70f
+        val left = (w - winW) / 2f
+        val top = (h - winH) / 2f + (1f - t) * h * 0.3f
+        val right = left + winW
+        val bottom = top + winH
+
+        // тень
+        paint.color = Color.argb(120, 0, 0, 0)
+        canvas.drawRoundRect(RectF(left + 8f, top + 10f, right + 8f, bottom + 10f), 12f, 12f, paint)
+
+        // рамка окна (Aero-голубая)
+        paint.color = Color.rgb(30, 80, 140)
+        canvas.drawRoundRect(RectF(left, top, right, bottom), 12f, 12f, paint)
+        paint.color = Color.rgb(160, 205, 245)
+        canvas.drawRoundRect(RectF(left + 4f, top + 4f, right - 4f, bottom - 4f), 10f, 10f, stroke)
+
+        // заголовок окна
+        paint.color = Color.rgb(50, 110, 180)
+        canvas.drawRoundRect(RectF(left + 8f, top + 8f, right - 8f, top + h * 0.11f), 8f, 8f, paint)
+
+        paint.color = Color.WHITE
+        paint.textSize = h * 0.05f
+        canvas.drawText("PortableStation Flash Utility — Windows 7", left + 24f, top + h * 0.085f, paint)
+
+        // клиентская область (белая)
+        val client = RectF(left + 12f, top + h * 0.13f, right - 12f, bottom - 12f)
+        paint.color = Color.rgb(245, 248, 252)
+        canvas.drawRoundRect(client, 8f, 8f, paint)
+
+        // сетка символов
+        val cols = 4
+        val rows = 3
+        val cw = client.width() * 0.16f
+        val ch = client.height() * 0.16f
+        val startX = client.centerX() - (cols * cw) / 2f
+        val startY = client.centerY() - (rows * ch) / 2f - client.height() * 0.08f
+
+        for (i in flashSymbols.indices) {
+            val row = i / cols
+            val col = i % cols
+            val x = startX + col * cw
+            val y = startY + row * ch
+            val r = RectF(x + 4f, y + 4f, x + cw - 4f, y + ch - 4f)
+            paint.color = if (i == flashTargetIndex) Color.rgb(110, 170, 240) else Color.rgb(225, 232, 242)
+            canvas.drawRoundRect(r, 8f, 8f, paint)
+            paint.color = Color.rgb(30, 50, 90)
+            paint.textSize = ch * 0.45f
+            canvas.drawText(flashSymbols[i].first.toString(), x + cw / 2f - 8f, y + ch / 2f + 6f, paint)
+        }
+
+        // прогресс-бар в стиле Windows 7
+        val pbLeft = client.left + client.width() * 0.12f
+        val pbRight = client.right - client.width() * 0.12f
+        val pbTop = client.bottom - client.height() * 0.16f
+        val pbBottom = pbTop + client.height() * 0.06f
+        paint.color = Color.rgb(200, 210, 225)
+        canvas.drawRoundRect(RectF(pbLeft, pbTop, pbRight, pbBottom), 6f, 6f, paint)
+        paint.color = Color.rgb(60, 150, 70)
+        val fillW = (pbRight - pbLeft) * (flashProgress.toFloat() / flashNeed.toFloat())
+        canvas.drawRoundRect(RectF(pbLeft, pbTop, pbLeft + fillW, pbBottom), 6f, 6f, paint)
+
+        paint.color = Color.rgb(40, 60, 90)
+        paint.textSize = h * 0.04f
+        canvas.drawText("Прошивка: $flashProgress/$flashNeed", pbLeft, pbTop - 10f, paint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -575,11 +614,22 @@ class GameView(ctx: Context) : View(ctx) {
                 }
             }
             Stage.FLASH -> {
-                val c = caseRect
-                val cols = 4; val rows = 3
-                val cw = c.width() * 0.13f; val ch = c.height() * 0.16f
-                val startX = c.centerX() - (cols * cw) / 2
-                val startY = c.centerY() - (rows * ch) / 2
+                // тап по сетке в окне прошивки
+                val w = width.toFloat()
+                val h = height.toFloat()
+                val winW = w * 0.62f
+                val winH = h * 0.70f
+                val left = (w - winW) / 2f
+                val top = (h - winH) / 2f
+                val right = left + winW
+                val bottom = top + winH
+                val client = RectF(left + 12f, top + h * 0.13f, right - 12f, bottom - 12f)
+                val cols = 4
+                val rows = 3
+                val cw = client.width() * 0.16f
+                val ch = client.height() * 0.16f
+                val startX = client.centerX() - (cols * cw) / 2f
+                val startY = client.centerY() - (rows * ch) / 2f - client.height() * 0.08f
                 val col = ((x - startX) / cw).toInt()
                 val row = ((y - startY) / ch).toInt()
                 if (col in 0 until cols && row in 0 until rows) {
