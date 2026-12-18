@@ -92,7 +92,6 @@ class GameView(ctx: Context) : View(ctx) {
     private val solderPoints = mutableListOf<Pair<Float, Float>>()
     private val latchPoints = mutableListOf<Pair<Float, Float>>()
 
-    // Анимация поворота камеры к монитору
     private var camToMonitor = 0f
 
     init {
@@ -179,8 +178,9 @@ class GameView(ctx: Context) : View(ctx) {
         screwPoints.add(Pair(bx + 20f, by + bh - 20f))
         screwPoints.add(Pair(bx + bw - 20f, by + bh - 20f))
 
+        val solderStep: Float = (bw - 80f) / (solderCount - 1).toFloat()
         for (i in 0 until solderCount) {
-            solderPoints.add(Pair(bx + 40f + i * (bw - 80f) / (solderCount - 1), by + bh * 0.7f))
+            solderPoints.add(Pair(bx + 40f + i * solderStep, by + bh * 0.7f))
         }
 
         latchPoints.add(Pair(c.left + c.width() * 0.2f, c.top + c.height() * 0.35f))
@@ -215,7 +215,6 @@ class GameView(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
 
-        // плавный поворот камеры к монитору при прошивке
         if (stage == Stage.FLASH && camToMonitor < 1f) {
             camToMonitor += 0.04f
             if (camToMonitor > 1f) camToMonitor = 1f
@@ -250,7 +249,6 @@ class GameView(ctx: Context) : View(ctx) {
         paint.textSize = h * 0.038f
         canvas.drawText(hintText(), 18f, h * 0.08f, paint)
 
-        // корпус консоли
         drawConsoleBody(canvas, caseRect)
 
         for (p in parts) if (p.placed) drawPlaced(canvas, p)
@@ -266,7 +264,6 @@ class GameView(ctx: Context) : View(ctx) {
 
         for (p in parts) if (!p.placed && p.id in currentDragIds(stage)) drawDraggable(canvas, p)
 
-        // окно прошивки поверх всего, с анимацией
         if (camToMonitor > 0.01f) {
             drawFlashOverlay(canvas, w, h, camToMonitor)
         }
@@ -481,13 +478,11 @@ class GameView(ctx: Context) : View(ctx) {
         }
     }
 
-    // ===== Окно прошивки в стиле Windows 7 =====
     private fun drawFlashOverlay(canvas: Canvas, w: Float, h: Float, t: Float) {
         val alpha = (t * 255).toInt()
         paint.color = Color.argb((alpha * 0.55f).toInt(), 0, 0, 0)
         canvas.drawRect(0f, 0f, w, h, paint)
 
-        // окно
         val winW = w * 0.62f
         val winH = h * 0.70f
         val left = (w - winW) / 2f
@@ -495,17 +490,14 @@ class GameView(ctx: Context) : View(ctx) {
         val right = left + winW
         val bottom = top + winH
 
-        // тень
         paint.color = Color.argb(120, 0, 0, 0)
         canvas.drawRoundRect(RectF(left + 8f, top + 10f, right + 8f, bottom + 10f), 12f, 12f, paint)
 
-        // рамка окна (Aero-голубая)
         paint.color = Color.rgb(30, 80, 140)
         canvas.drawRoundRect(RectF(left, top, right, bottom), 12f, 12f, paint)
         paint.color = Color.rgb(160, 205, 245)
         canvas.drawRoundRect(RectF(left + 4f, top + 4f, right - 4f, bottom - 4f), 10f, 10f, stroke)
 
-        // заголовок окна
         paint.color = Color.rgb(50, 110, 180)
         canvas.drawRoundRect(RectF(left + 8f, top + 8f, right - 8f, top + h * 0.11f), 8f, 8f, paint)
 
@@ -513,12 +505,10 @@ class GameView(ctx: Context) : View(ctx) {
         paint.textSize = h * 0.05f
         canvas.drawText("PortableStation Flash Utility — Windows 7", left + 24f, top + h * 0.085f, paint)
 
-        // клиентская область (белая)
         val client = RectF(left + 12f, top + h * 0.13f, right - 12f, bottom - 12f)
         paint.color = Color.rgb(245, 248, 252)
         canvas.drawRoundRect(client, 8f, 8f, paint)
 
-        // сетка символов
         val cols = 4
         val rows = 3
         val cw = client.width() * 0.16f
@@ -539,7 +529,6 @@ class GameView(ctx: Context) : View(ctx) {
             canvas.drawText(flashSymbols[i].first.toString(), x + cw / 2f - 8f, y + ch / 2f + 6f, paint)
         }
 
-        // прогресс-бар в стиле Windows 7
         val pbLeft = client.left + client.width() * 0.12f
         val pbRight = client.right - client.width() * 0.12f
         val pbTop = client.bottom - client.height() * 0.16f
@@ -614,7 +603,6 @@ class GameView(ctx: Context) : View(ctx) {
                 }
             }
             Stage.FLASH -> {
-                // тап по сетке в окне прошивки
                 val w = width.toFloat()
                 val h = height.toFloat()
                 val winW = w * 0.62f
