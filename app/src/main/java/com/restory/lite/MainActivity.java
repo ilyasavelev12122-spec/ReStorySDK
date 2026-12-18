@@ -12,6 +12,7 @@ import android.view.View;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 public class MainActivity extends Activity {
     @Override
@@ -31,8 +32,10 @@ class GameView extends View {
     private static final int ST_TOP = 2;
     private static final int ST_PADS = 3;
     private static final int ST_STYLUS = 4;
-    private static final int ST_BOARD = 5;
-    private static final int ST_DONE = 6;
+    private static final int ST_FLAT = 5;
+    private static final int ST_BOARD = 6;
+    private static final int ST_FLASH = 7;
+    private static final int ST_DONE = 8;
 
     static class DragPart {
         String id, name;
@@ -47,9 +50,15 @@ class GameView extends View {
     private final List<DragPart> parts = new ArrayList<>();
     private int dragIndex = -1;
     private float dragDx, dragDy;
+    private boolean dragging = false;
 
     private int screwsDone = 0;
     private final int screwCount = 4;
+    private int flashProgress = 0;
+    private final int flashNeed = 6;
+    private final List<Character> flashSymbols = new ArrayList<>();
+    private int flashTargetIndex = -1;
+    private final Random rnd = new Random();
 
     private final RectF caseRect = new RectF();
     private final RectF panelRect = new RectF();
@@ -59,20 +68,22 @@ class GameView extends View {
     public GameView(Context ctx) {
         super(ctx);
         stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeWidth(5f);
-        shadow.setColor(Color.argb(90, 0, 0, 0));
+        stroke.setStrokeWidth(4f);
+        shadow.setColor(Color.argb(80, 0, 0, 0));
         shadow.setStyle(Paint.Style.FILL);
 
-        parts.add(new DragPart("bottom", "НИЖНЯЯ ЧАСТЬ", 220f, 80f));
-        parts.add(new DragPart("hinge", "ШАРНИР", 160f, 24f));
-        parts.add(new DragPart("top", "ВЕРХНЯЯ ЧАСТЬ", 220f, 100f));
-        parts.add(new DragPart("pads", "ПАНЕЛИ КНОПОК", 100f, 90f));
-        parts.add(new DragPart("stylus", "СТИЛУС", 160f, 18f));
-        parts.add(new DragPart("board", "ПЛАТА", 200f, 95f));
+        parts.add(new DragPart("bottom", "НИЖНЯЯ ЧАСТЬ", 190f, 75f));
+        parts.add(new DragPart("hinge", "ШАРНИР", 140f, 20f));
+        parts.add(new DragPart("top", "ВЕРХНЯЯ ЧАСТЬ", 190f, 90f));
+        parts.add(new DragPart("pads", "ПАНЕЛИ КНОПОК", 90f, 80f));
+        parts.add(new DragPart("stylus", "СТИЛУС", 140f, 14f));
+        parts.add(new DragPart("flat", "ШЛЕЙФЫ", 80f, 36f));
+        parts.add(new DragPart("board", "ПЛАТА", 170f, 75f));
     }
 
     private boolean isDragStage(int s) {
-        return s == ST_BOTTOM || s == ST_HINGE || s == ST_TOP || s == ST_PADS || s == ST_STYLUS || s == ST_BOARD;
+        return s == ST_BOTTOM || s == ST_HINGE || s == ST_TOP || s == ST_PADS
+                || s == ST_STYLUS || s == ST_FLAT || s == ST_BOARD;
     }
 
     private List<String> currentDragIds(int s) {
@@ -82,17 +93,20 @@ class GameView extends View {
         else if (s == ST_TOP) r.add("top");
         else if (s == ST_PADS) r.add("pads");
         else if (s == ST_STYLUS) r.add("stylus");
+        else if (s == ST_FLAT) r.add("flat");
         else if (s == ST_BOARD) r.add("board");
         return r;
     }
 
     private String hintText() {
-        if (stage == ST_BOTTOM) return "1. Перетащи НИЖНЮЮ ЧАСТЬ корпуса";
+        if (stage == ST_BOTTOM) return "1. Перетащи НИЖНЮЮ ЧАСТЬ";
         if (stage == ST_HINGE) return "2. Установи ШАРНИР";
         if (stage == ST_TOP) return "3. Установи ВЕРХНЮЮ ЧАСТЬ";
-        if (stage == ST_PADS) return "4. Поставь ПАНЕЛИ КНОПОК (D-pad и ABXY)";
+        if (stage == ST_PADS) return "4. Поставь ПАНЕЛИ КНОПОК";
         if (stage == ST_STYLUS) return "5. Положи СТИЛУС";
-        if (stage == ST_BOARD) return "6. Установи ПЛАТУ и прикрути винты (" + screwsDone + "/" + screwCount + ")";
+        if (stage == ST_FLAT) return "6. Подключи оранжевые ШЛЕЙФЫ (2 шт.)";
+        if (stage == ST_BOARD) return "7. Установи ПЛАТУ и закрути винты корпуса (" + screwsDone + "/" + screwCount + ")";
+        if (stage == ST_FLASH) return "8. Прошивка: жми подсвеченные символы (" + flashProgress + "/" + flashNeed + ")";
         return "Готово! FlipStation собрана";
     }
 
@@ -101,7 +115,7 @@ class GameView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         panelRect.set(w * 0.72f, h * 0.04f, w * 0.98f, h * 0.96f);
         tableRect.set(0f, h * 0.64f, w, h);
-        caseRect.set(w * 0.05f, h * 0.12f, w * 0.69f, h * 0.62f);
+        caseRect.set(w * 0.11f, h * 0.11f, w * 0.63f, h * 0.62f);
         layoutParts();
         layoutMinis();
     }
@@ -123,10 +137,20 @@ class GameView extends View {
     private void layoutMinis() {
         screwPoints.clear();
         RectF c = caseRect;
-        screwPoints.add(new float[]{c.left + c.width()*0.14f, c.top + c.height()*0.72f});
-        screwPoints.add(new float[]{c.right - c.width()*0.14f, c.top + c.height()*0.72f});
-        screwPoints.add(new float[]{c.left + c.width()*0.14f, c.top + c.height()*0.88f});
-        screwPoints.add(new float[]{c.right - c.width()*0.14f, c.top + c.height()*0.88f});
+        screwPoints.add(new float[]{c.left + c.width()*0.06f, c.bottom - c.height()*0.08f});
+        screwPoints.add(new float[]{c.right - c.width()*0.06f, c.bottom - c.height()*0.08f});
+        screwPoints.add(new float[]{c.left + c.width()*0.06f, c.top + c.height()*0.08f});
+        screwPoints.add(new float[]{c.right - c.width()*0.06f, c.top + c.height()*0.08f});
+        generateFlashGrid();
+    }
+
+    private void generateFlashGrid() {
+        flashSymbols.clear();
+        String chars = "ABCDEF0123456789";
+        for (int i = 0; i < 12; i++) {
+            flashSymbols.add(chars.charAt(rnd.nextInt(chars.length())));
+        }
+        flashTargetIndex = rnd.nextInt(flashSymbols.size());
     }
 
     @Override
@@ -161,13 +185,14 @@ class GameView extends View {
         canvas.drawText(hintText(), 18f, h * 0.085f, paint);
 
         drawConsoleBase(canvas, caseRect);
-
         for (DragPart p : parts) if (p.placed) drawPlaced(canvas, p);
 
-        if (stage == ST_BOARD && parts.get(5).placed) drawScrews(canvas);
+        if (stage == ST_BOARD) drawScrews(canvas);
 
         List<String> ids = currentDragIds(stage);
         for (DragPart p : parts) if (!p.placed && ids.contains(p.id)) drawDraggable(canvas, p);
+
+        if (stage == ST_FLASH) drawFlashOverlay(canvas, w, h);
     }
 
     private void drawConsoleBase(Canvas canvas, RectF r) {
@@ -176,16 +201,16 @@ class GameView extends View {
         boolean topPlaced = parts.get(2).placed;
 
         if (!bottomPlaced) {
-            paint.setColor(Color.rgb(30, 34, 44));
-            canvas.drawRoundRect(new RectF(r.left, r.top + r.height()*0.55f, r.right, r.bottom), 20f, 20f, paint);
+            paint.setColor(Color.rgb(180, 184, 194));
+            canvas.drawRoundRect(new RectF(r.left, r.top + r.height()*0.55f, r.right, r.bottom), 18f, 18f, paint);
         } else {
             RectF low = new RectF(r.left, r.top + r.height()*0.50f, r.right, r.bottom);
-            shadow.setColor(Color.argb(110, 0, 0, 0));
-            canvas.drawRoundRect(new RectF(low.left + 10f, low.top + 12f, low.right + 10f, low.bottom + 12f), 22f, 22f, shadow);
-            paint.setColor(Color.rgb(60, 66, 82));
-            canvas.drawRoundRect(low, 22f, 22f, paint);
-            paint.setColor(Color.rgb(95, 101, 120));
-            canvas.drawRoundRect(low, 22f, 22f, stroke);
+            shadow.setColor(Color.argb(100, 0, 0, 0));
+            canvas.drawRoundRect(new RectF(low.left + 8f, low.top + 10f, low.right + 8f, low.bottom + 10f), 20f, 20f, shadow);
+            paint.setColor(Color.rgb(232, 235, 240));
+            canvas.drawRoundRect(low, 20f, 20f, paint);
+            paint.setColor(Color.rgb(175, 180, 190));
+            canvas.drawRoundRect(low, 20f, 20f, stroke);
 
             RectF scr = new RectF(low.left + low.width()*0.28f, low.top + low.height()*0.14f,
                     low.right - low.width()*0.28f, low.bottom - low.height()*0.18f);
@@ -194,29 +219,29 @@ class GameView extends View {
             paint.setColor(Color.rgb(70, 100, 130));
             canvas.drawRoundRect(scr, 8f, 8f, stroke);
 
-            paint.setColor(Color.rgb(150, 155, 170));
+            paint.setColor(Color.rgb(120, 125, 135));
             paint.setTextSize(r.height() * 0.04f);
-            canvas.drawText("FlipStation", low.left + low.width()*0.55f, low.bottom - low.height()*0.06f, paint);
+            canvas.drawText("FlipStation", low.left + low.width()*0.56f, low.bottom - low.height()*0.06f, paint);
         }
 
         if (hingePlaced) {
             float midY = r.top + r.height() * 0.48f;
-            paint.setColor(Color.rgb(40, 44, 54));
-            canvas.drawRoundRect(new RectF(r.centerX() - r.width()*0.22f, midY - 8f,
-                    r.centerX() + r.width()*0.22f, midY + 8f), 6f, 6f, paint);
-            paint.setColor(Color.rgb(80, 85, 100));
-            canvas.drawRoundRect(new RectF(r.centerX() - r.width()*0.22f, midY - 8f,
-                    r.centerX() + r.width()*0.22f, midY + 8f), 6f, 6f, stroke);
+            paint.setColor(Color.rgb(190, 194, 204));
+            canvas.drawRoundRect(new RectF(r.centerX() - r.width()*0.22f, midY - 7f,
+                    r.centerX() + r.width()*0.22f, midY + 7f), 6f, 6f, paint);
+            paint.setColor(Color.rgb(120, 125, 135));
+            canvas.drawRoundRect(new RectF(r.centerX() - r.width()*0.22f, midY - 7f,
+                    r.centerX() + r.width()*0.22f, midY + 7f), 6f, 6f, stroke);
         }
 
         if (topPlaced) {
             RectF top = new RectF(r.left + r.width()*0.05f, r.top, r.right - r.width()*0.05f, r.top + r.height()*0.45f);
-            shadow.setColor(Color.argb(110, 0, 0, 0));
-            canvas.drawRoundRect(new RectF(top.left + 10f, top.top + 12f, top.right + 10f, top.bottom + 12f), 22f, 22f, shadow);
-            paint.setColor(Color.rgb(66, 72, 88));
-            canvas.drawRoundRect(top, 22f, 22f, paint);
-            paint.setColor(Color.rgb(100, 106, 124));
-            canvas.drawRoundRect(top, 22f, 22f, stroke);
+            shadow.setColor(Color.argb(100, 0, 0, 0));
+            canvas.drawRoundRect(new RectF(top.left + 8f, top.top + 10f, top.right + 8f, top.bottom + 10f), 20f, 20f, shadow);
+            paint.setColor(Color.rgb(235, 238, 242));
+            canvas.drawRoundRect(top, 20f, 20f, paint);
+            paint.setColor(Color.rgb(180, 185, 195));
+            canvas.drawRoundRect(top, 20f, 20f, stroke);
 
             RectF scr = new RectF(top.left + top.width()*0.20f, top.top + top.height()*0.16f,
                     top.right - top.width()*0.20f, top.bottom - top.height()*0.16f);
@@ -236,32 +261,40 @@ class GameView extends View {
         } else if (p.id.equals("pads")) {
             RectF leftPad = new RectF(c.left + c.width()*0.04f, lowTop + c.height()*0.04f,
                     c.left + c.width()*0.27f, c.bottom - c.height()*0.06f);
-            paint.setColor(Color.rgb(75, 80, 98));
+            paint.setColor(Color.rgb(205, 208, 214));
             canvas.drawRoundRect(leftPad, 8f, 8f, paint);
-            paint.setColor(Color.rgb(110, 115, 135));
+            paint.setColor(Color.rgb(150, 155, 165));
             canvas.drawRoundRect(leftPad, 8f, 8f, stroke);
             drawDpad(canvas, leftPad.centerX(), leftPad.centerY(), 1f);
 
             RectF rightPad = new RectF(c.right - c.width()*0.27f, lowTop + c.height()*0.04f,
                     c.right - c.width()*0.04f, c.bottom - c.height()*0.06f);
-            paint.setColor(Color.rgb(75, 80, 98));
+            paint.setColor(Color.rgb(205, 208, 214));
             canvas.drawRoundRect(rightPad, 8f, 8f, paint);
-            paint.setColor(Color.rgb(110, 115, 135));
+            paint.setColor(Color.rgb(150, 155, 165));
             canvas.drawRoundRect(rightPad, 8f, 8f, stroke);
             drawFaceButtons(canvas, rightPad.centerX(), rightPad.centerY(), 1f);
         } else if (p.id.equals("stylus")) {
-            paint.setColor(Color.rgb(180, 184, 196));
+            paint.setColor(Color.rgb(200, 204, 214));
             canvas.drawRoundRect(new RectF(c.right - c.width()*0.26f, c.bottom - c.height()*0.12f,
                     c.right - c.width()*0.06f, c.bottom - c.height()*0.08f), 4f, 4f, paint);
-            paint.setColor(Color.rgb(70, 74, 86));
+            paint.setColor(Color.rgb(90, 94, 106));
             canvas.drawCircle(c.right - c.width()*0.06f, c.bottom - c.height()*0.10f, 3f, paint);
+        } else if (p.id.equals("flat")) {
+            paint.setColor(Color.rgb(240, 140, 40));
+            canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.08f, c.top + c.height()*0.38f,
+                    c.centerX() + c.width()*0.08f, c.top + c.height()*0.48f), 4f, 4f, paint);
+            canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.06f, c.bottom - c.height()*0.30f,
+                    c.centerX() + c.width()*0.06f, c.bottom - c.height()*0.22f), 4f, 4f, paint);
         } else if (p.id.equals("board")) {
-            RectF br = new RectF(c.left + c.width()*0.30f, c.bottom - c.height()*0.14f,
-                    c.right - c.width()*0.30f, c.bottom - c.height()*0.04f);
+            RectF br = new RectF(c.left + c.width()*0.30f, c.bottom - c.height()*0.20f,
+                    c.right - c.width()*0.30f, c.bottom - c.height()*0.06f);
             paint.setColor(Color.rgb(20, 100, 50));
             canvas.drawRoundRect(br, 4f, 4f, paint);
             paint.setColor(Color.rgb(210, 210, 90));
             canvas.drawRect(br.left + 8f, br.top + 4f, br.left + 22f, br.top + 14f, paint);
+            paint.setColor(Color.rgb(70, 70, 80));
+            canvas.drawRect(br.centerX() - 6f, br.top + 6f, br.centerX() + 6f, br.bottom - 6f, paint);
         }
     }
 
@@ -269,7 +302,7 @@ class GameView extends View {
         float s = 26f * scale;
         paint.setColor(Color.rgb(24, 24, 30));
         canvas.drawRoundRect(new RectF(cx - s, cy - s, cx + s, cy + s), 6f, 6f, paint);
-        paint.setColor(Color.rgb(130, 130, 150));
+        paint.setColor(Color.rgb(180, 180, 195));
         canvas.drawRect(cx - s*0.36f, cy - s*0.9f, cx + s*0.36f, cy + s*0.9f, paint);
         canvas.drawRect(cx - s*0.9f, cy - s*0.36f, cx + s*0.9f, cy + s*0.36f, paint);
     }
@@ -278,7 +311,7 @@ class GameView extends View {
         float s = 30f * scale;
         paint.setColor(Color.rgb(24, 24, 30));
         canvas.drawRoundRect(new RectF(cx - s, cy - s, cx + s, cy + s), 8f, 8f, paint);
-        paint.setColor(Color.rgb(140, 140, 160));
+        paint.setColor(Color.rgb(200, 200, 220));
         canvas.drawCircle(cx, cy - s*0.55f, s*0.28f, paint);
         canvas.drawCircle(cx, cy + s*0.55f, s*0.28f, paint);
         canvas.drawCircle(cx - s*0.55f, cy, s*0.28f, paint);
@@ -295,22 +328,26 @@ class GameView extends View {
         canvas.drawRoundRect(r, 9f, 9f, stroke);
 
         if (p.id.equals("bottom")) {
-            paint.setColor(Color.rgb(60, 66, 82));
+            paint.setColor(Color.rgb(232, 235, 240));
             canvas.drawRoundRect(new RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 6f), 10f, 10f, paint);
         } else if (p.id.equals("hinge")) {
-            paint.setColor(Color.rgb(40, 44, 54));
+            paint.setColor(Color.rgb(190, 194, 204));
             canvas.drawRoundRect(new RectF(r.left + 6f, r.centerY() - 6f, r.right - 6f, r.centerY() + 6f), 6f, 6f, paint);
         } else if (p.id.equals("top")) {
-            paint.setColor(Color.rgb(66, 72, 88));
+            paint.setColor(Color.rgb(235, 238, 242));
             canvas.drawRoundRect(new RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 6f), 10f, 10f, paint);
         } else if (p.id.equals("pads")) {
-            paint.setColor(Color.rgb(75, 80, 98));
+            paint.setColor(Color.rgb(205, 208, 214));
             canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 8f, 8f, paint);
             drawDpad(canvas, r.left + r.width()*0.30f, r.centerY(), 0.7f);
             drawFaceButtons(canvas, r.right - r.width()*0.30f, r.centerY(), 0.7f);
         } else if (p.id.equals("stylus")) {
-            paint.setColor(Color.rgb(180, 184, 196));
+            paint.setColor(Color.rgb(200, 204, 214));
             canvas.drawRoundRect(new RectF(r.left + 4f, r.centerY() - 4f, r.right - 4f, r.centerY() + 4f), 4f, 4f, paint);
+        } else if (p.id.equals("flat")) {
+            paint.setColor(Color.rgb(240, 140, 40));
+            canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 6f, r.right - 4f, r.centerY() - 2f), 4f, 4f, paint);
+            canvas.drawRoundRect(new RectF(r.left + 4f, r.centerY() + 2f, r.right - 4f, r.bottom - 6f), 4f, 4f, paint);
         } else if (p.id.equals("board")) {
             paint.setColor(Color.rgb(20, 100, 50));
             canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 6f, 6f, paint);
@@ -325,14 +362,58 @@ class GameView extends View {
     private void drawScrews(Canvas canvas) {
         for (int i = 0; i < screwPoints.size(); i++) {
             float x = screwPoints.get(i)[0], y = screwPoints.get(i)[1];
-            paint.setColor(i < screwsDone ? Color.rgb(35,35,42) : Color.rgb(210,210,225));
-            canvas.drawCircle(x, y, 15f, paint);
+            paint.setColor(i < screwsDone ? Color.rgb(60, 60, 70) : Color.rgb(230, 230, 240));
+            canvas.drawCircle(x, y, 14f, paint);
             if (i >= screwsDone) {
-                paint.setColor(Color.rgb(70,70,85));
+                paint.setColor(Color.rgb(90, 90, 105));
                 canvas.drawLine(x - 8f, y, x + 8f, y, stroke);
                 canvas.drawLine(x, y - 8f, x, y + 8f, stroke);
             }
         }
+    }
+
+    private void drawFlashOverlay(Canvas canvas, float w, float h) {
+        paint.setColor(Color.argb(200, 0, 0, 0));
+        canvas.drawRect(0f, 0f, w, h, paint);
+
+        float left = w * 0.18f, top = h * 0.16f, right = w * 0.62f, bottom = h * 0.80f;
+        paint.setColor(Color.rgb(18, 22, 34));
+        canvas.drawRoundRect(new RectF(left, top, right, bottom), 16f, 16f, paint);
+        paint.setColor(Color.rgb(80, 140, 220));
+        canvas.drawRoundRect(new RectF(left, top, right, bottom), 16f, 16f, stroke);
+
+        paint.setColor(Color.rgb(200, 220, 255));
+        paint.setTextSize(h * 0.05f);
+        canvas.drawText("PORTABLESTATION SERVICE MODE", left + 24f, top + h * 0.07f, paint);
+
+        int cols = 4, rows = 3;
+        float cw = (right - left - 80f) / cols;
+        float ch = (bottom - top - h * 0.22f) / rows;
+        float startX = left + 40f;
+        float startY = top + h * 0.12f;
+
+        for (int i = 0; i < flashSymbols.size(); i++) {
+            int row = i / cols, col = i % cols;
+            float x = startX + col * cw, y = startY + row * ch;
+            RectF r = new RectF(x + 4f, y + 4f, x + cw - 4f, y + ch - 4f);
+            paint.setColor(i == flashTargetIndex ? Color.rgb(90, 160, 240) : Color.rgb(30, 36, 52));
+            canvas.drawRoundRect(r, 8f, 8f, paint);
+            paint.setColor(Color.WHITE);
+            paint.setTextSize(ch * 0.45f);
+            canvas.drawText(String.valueOf(flashSymbols.get(i)), x + cw / 2f - 8f, y + ch / 2f + 6f, paint);
+        }
+
+        float pbLeft = left + 40f, pbRight = right - 40f;
+        float pbTop = bottom - h * 0.10f, pbBottom = pbTop + h * 0.035f;
+        paint.setColor(Color.rgb(40, 46, 62));
+        canvas.drawRoundRect(new RectF(pbLeft, pbTop, pbRight, pbBottom), 6f, 6f, paint);
+        paint.setColor(Color.rgb(80, 200, 120));
+        float fillW = (pbRight - pbLeft) * ((float)flashProgress / (float)flashNeed);
+        canvas.drawRoundRect(new RectF(pbLeft, pbTop, pbLeft + fillW, pbBottom), 6f, 6f, paint);
+
+        paint.setColor(Color.rgb(160, 180, 220));
+        paint.setTextSize(h * 0.04f);
+        canvas.drawText("ПРОШИВКА: " + flashProgress + "/" + flashNeed, pbLeft, pbTop - 10f, paint);
     }
 
     @Override
@@ -349,31 +430,57 @@ class GameView extends View {
                         dragIndex = i;
                         dragDx = x - p.x;
                         dragDy = y - p.y;
+                        dragging = true;
                         break;
                     }
                 }
             } else if (stage == ST_BOARD) {
                 for (int i = 0; i < screwPoints.size(); i++) {
                     float sx = screwPoints.get(i)[0], sy = screwPoints.get(i)[1];
-                    if (Math.hypot(x - sx, y - sy) < 30f) {
+                    if (Math.hypot(x - sx, y - sy) < 32f) {
                         screwsDone++;
-                        if (screwsDone >= screwCount) stage = ST_DONE;
+                        if (screwsDone >= screwCount) stage = ST_FLASH;
+                        invalidate();
+                        return true;
+                    }
+                }
+            } else if (stage == ST_FLASH) {
+                float w = getWidth(), h = getHeight();
+                float left = w * 0.18f, top = h * 0.16f, right = w * 0.62f, bottom = h * 0.80f;
+                int cols = 4, rows = 3;
+                float cw = (right - left - 80f) / cols;
+                float ch = (bottom - top - h * 0.22f) / rows;
+                float startX = left + 40f;
+                float startY = top + h * 0.12f;
+                int col = (int)((x - startX) / cw);
+                int row = (int)((y - startY) / ch);
+                if (col >= 0 && col < cols && row >= 0 && row < rows) {
+                    int idx = row * cols + col;
+                    if (idx == flashTargetIndex) {
+                        flashProgress++;
+                        if (flashProgress >= flashNeed) {
+                            stage = ST_DONE;
+                        } else {
+                            generateFlashGrid();
+                        }
                         invalidate();
                         return true;
                     }
                 }
             }
         } else if (action == MotionEvent.ACTION_MOVE) {
-            if (dragIndex >= 0) {
+            if (dragging && dragIndex >= 0) {
                 DragPart p = parts.get(dragIndex);
                 p.x = x - dragDx;
                 p.y = y - dragDy;
                 invalidate();
             }
         } else if (action == MotionEvent.ACTION_UP) {
-            if (dragIndex >= 0) {
+            if (dragging && dragIndex >= 0) {
                 tryPlace(parts.get(dragIndex));
                 dragIndex = -1;
+                dragging = false;
+                invalidate();
             }
         }
         return true;
@@ -394,9 +501,10 @@ class GameView extends View {
                 else if (stage == ST_HINGE) stage = ST_TOP;
                 else if (stage == ST_TOP) stage = ST_PADS;
                 else if (stage == ST_PADS) stage = ST_STYLUS;
-                else if (stage == ST_STYLUS) stage = ST_BOARD;
+                else if (stage == ST_STYLUS) stage = ST_FLAT;
+                else if (stage == ST_FLAT) stage = ST_BOARD;
             }
         }
         layoutParts();
     }
-                                 }
+        }
