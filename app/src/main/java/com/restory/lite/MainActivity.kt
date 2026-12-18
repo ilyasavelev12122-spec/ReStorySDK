@@ -21,36 +21,22 @@ class MainActivity : Activity() {
 }
 
 enum class Stage {
-    BACK_COVER_DRAG,
-    BOARD_DRAG,
-    BOARD_SCREW,
-    SOLDER,
-    FLASH,
-    BATTERY_DRAG,
-    WIRES,
-    SCREEN_DRAG,
-    SCREEN_CABLE,
-    BUTTONS,
-    TOP_COVER_DRAG,
-    TOP_COVER_LATCH,
-    DONE
+    BACK_COVER_DRAG, BOARD_DRAG, BOARD_SCREW, SOLDER, FLASH,
+    BATTERY_DRAG, WIRES, SCREEN_DRAG, SCREEN_CABLE, BUTTONS,
+    TOP_COVER_DRAG, TOP_COVER_LATCH, DONE
 }
 
 data class DragPart(
-    val id: String,
-    val name: String,
-    var x: Float = 0f,
-    var y: Float = 0f,
-    val w: Float,
-    val h: Float,
+    val id: String, val name: String,
+    var x: Float = 0f, var y: Float = 0f,
+    val w: Float, val h: Float,
     var placed: Boolean = false
 )
 
 data class WirePair(
     val ax: Float, val ay: Float,
     val bx: Float, val by: Float,
-    var color: Int,
-    var done: Boolean = false
+    var color: Int, var done: Boolean = false
 )
 
 class GameView(ctx: Context) : View(ctx) {
