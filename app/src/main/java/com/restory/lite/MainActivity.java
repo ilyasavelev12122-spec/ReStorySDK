@@ -31,11 +31,11 @@ class GameView extends View {
     private static final int ST_HINGE = 1;
     private static final int ST_TOP = 2;
     private static final int ST_TOP_SCREEN = 3;
-    private static final int ST_BOTTOM_SCREEN = 4;
-    private static final int ST_BOARD = 5;
-    private static final int ST_SCREW = 6;
-    private static final int ST_BATTERY = 7;
-    private static final int ST_WIRES = 8;
+    private static final int ST_BOARD = 4;
+    private static final int ST_SCREW = 5;
+    private static final int ST_BATTERY = 6;
+    private static final int ST_WIRES = 7;
+    private static final int ST_BOTTOM_SCREEN = 8;
     private static final int ST_SPEAKERS = 9;
     private static final int ST_PADS = 10;
     private static final int ST_BUTTONS = 11;
@@ -77,6 +77,8 @@ class GameView extends View {
     private final List<float[]> wireStart = new ArrayList<>();
     private final List<float[]> wireEnd = new ArrayList<>();
 
+    private boolean layoutReady = false;
+
     public GameView(Context ctx) {
         super(ctx);
         stroke.setStyle(Paint.Style.STROKE);
@@ -88,9 +90,9 @@ class GameView extends View {
         parts.add(new DragPart("hinge", "ШАРНИР", 110f, 18f));
         parts.add(new DragPart("top", "ВЕРХНЯЯ ЧАСТЬ", 150f, 75f));
         parts.add(new DragPart("topScreen", "ЭКРАН+ШЛЕЙФ", 120f, 55f));
-        parts.add(new DragPart("bottomScreen", "НИЖНИЙ ЭКРАН", 110f, 55f));
         parts.add(new DragPart("board", "ПЛАТА", 130f, 60f));
         parts.add(new DragPart("battery", "БАТАРЕЯ", 90f, 40f));
+        parts.add(new DragPart("bottomScreen", "НИЖНИЙ ЭКРАН", 110f, 55f));
         parts.add(new DragPart("speaker", "ДИНАМИКИ", 90f, 40f));
         parts.add(new DragPart("padLeft", "ПАНЕЛЬ D-PAD", 65f, 55f));
         parts.add(new DragPart("padRight", "ПАНЕЛЬ ABXY", 65f, 55f));
@@ -105,7 +107,7 @@ class GameView extends View {
 
     private boolean isDragStage(int s) {
         return s == ST_BOTTOM || s == ST_HINGE || s == ST_TOP || s == ST_TOP_SCREEN
-                || s == ST_BOTTOM_SCREEN || s == ST_BOARD || s == ST_BATTERY
+                || s == ST_BOARD || s == ST_BATTERY || s == ST_BOTTOM_SCREEN
                 || s == ST_SPEAKERS || s == ST_PADS || s == ST_BUTTONS || s == ST_STYLUS;
     }
 
@@ -115,9 +117,9 @@ class GameView extends View {
         else if (s == ST_HINGE) r.add("hinge");
         else if (s == ST_TOP) r.add("top");
         else if (s == ST_TOP_SCREEN) r.add("topScreen");
-        else if (s == ST_BOTTOM_SCREEN) r.add("bottomScreen");
         else if (s == ST_BOARD) r.add("board");
         else if (s == ST_BATTERY) r.add("battery");
+        else if (s == ST_BOTTOM_SCREEN) r.add("bottomScreen");
         else if (s == ST_SPEAKERS) r.add("speaker");
         else if (s == ST_PADS) { r.add("padLeft"); r.add("padRight"); }
         else if (s == ST_BUTTONS) {
@@ -132,11 +134,11 @@ class GameView extends View {
         if (stage == ST_HINGE) return "2. Шарнир";
         if (stage == ST_TOP) return "3. Верхняя часть";
         if (stage == ST_TOP_SCREEN) return "4. Верхний ЭКРАН + оранжевый шлейф";
-        if (stage == ST_BOTTOM_SCREEN) return "5. Нижний ЭКРАН";
-        if (stage == ST_BOARD) return "6. Установи ПЛАТУ";
-        if (stage == ST_SCREW) return "7. Закрути винты на плате (" + screwsDone + "/" + screwCount + ")";
-        if (stage == ST_BATTERY) return "8. Поставь БАТАРЕЮ рядом с платой";
-        if (stage == ST_WIRES) return "9. Проведи 2 провода от батареи к плате (" + wireDone + "/" + wireCount + ")";
+        if (stage == ST_BOARD) return "5. Установи ПЛАТУ";
+        if (stage == ST_SCREW) return "6. Закрути винты на плате (" + screwsDone + "/" + screwCount + ")";
+        if (stage == ST_BATTERY) return "7. Поставь БАТАРЕЮ рядом с платой";
+        if (stage == ST_WIRES) return "8. Проведи 2 провода от батареи к плате (" + wireDone + "/" + wireCount + ")";
+        if (stage == ST_BOTTOM_SCREEN) return "9. Установи НИЖНИЙ ЭКРАН";
         if (stage == ST_SPEAKERS) return "10. Установи ДИНАМИКИ";
         if (stage == ST_PADS) return "11. Поставь ПАНЕЛИ КНОПОК";
         if (stage == ST_BUTTONS) return "12. Установи КНОПКИ";
@@ -151,16 +153,18 @@ class GameView extends View {
         panelRect.set(w * 0.72f, h * 0.04f, w * 0.98f, h * 0.96f);
         tableRect.set(0f, h * 0.66f, w, h);
         caseRect.set(w * 0.16f, h * 0.12f, w * 0.62f, h * 0.62f);
+        layoutReady = true;
         layoutParts();
         layoutMinis();
     }
 
-    // ВСЕ детали спавнятся ТОЛЬКО в панели "ДЕТАЛИ" справа
+    // ВСЕ детали спавнятся СТРОГО в панели "ДЕТАЛИ"
     private void layoutParts() {
-        float w = getWidth(), h = getHeight();
+        if (!layoutReady) return;
+        float h = getHeight();
         List<String> ids = currentDragIds(stage);
-        float panelLeft = panelRect.left + 12f;
-        float panelTop = panelRect.top + h * 0.09f;
+        float panelLeft = panelRect.left + 14f;
+        float panelTop = panelRect.top + h * 0.095f;
         float gap = h * 0.095f;
         int idx = 0;
         for (DragPart p : parts) {
@@ -207,6 +211,7 @@ class GameView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (!layoutReady) return;
         float w = getWidth(), h = getHeight();
         canvas.drawColor(Color.rgb(120, 124, 130));
 
@@ -233,43 +238,62 @@ class GameView extends View {
         paint.setTextSize(h * 0.034f);
         canvas.drawText(hintText(), 18f, h * 0.085f, paint);
 
-        // === Z-ORDER: сначала корпус, потом плата/шлейф, ПОТОМ экраны (они перекрывают) ===
+        // === Z-ORDER строго по этапам ===
+
+        // 1. Корпус / шарнир / верхняя часть
         drawConsoleBase(canvas, caseRect);
 
-        // Плата и шлейф — ДО экранов
-        for (DragPart p : parts) {
-            if (p.placed && (p.id.equals("board") || p.id.equals("topScreen") && false)) {
-                drawPlaced(canvas, p);
-            }
-        }
-        // Рисуем плату отдельно, чтобы экран её перекрыл
-        for (DragPart p : parts) {
-            if (p.placed && p.id.equals("board")) drawPlaced(canvas, p);
-        }
-        // Шлейф верхнего экрана (часть topScreen) — тоже под нижним экраном
-        for (DragPart p : parts) {
-            if (p.placed && p.id.equals("topScreen")) drawPlaced(canvas, p);
-        }
-        // Верхний экран — под верхней частью, но над шлейфом
-        // Нижний экран — ПОВЕРХ платы и шлейфа
-        for (DragPart p : parts) {
-            if (p.placed && p.id.equals("bottomScreen")) drawPlaced(canvas, p);
-        }
-        // Остальные placed-детали (батарея, динамики, панели, кнопки, стилус)
-        for (DragPart p : parts) {
-            if (p.placed && !p.id.equals("board") && !p.id.equals("topScreen")
-                    && !p.id.equals("bottomScreen")) {
-                drawPlaced(canvas, p);
-            }
-        }
+        // 2. Верхний экран + шлейф (шлейф уходит вниз)
+        drawPartIfPlaced(canvas, "topScreen");
 
-        if (stage == ST_SCREW) drawScrews(canvas);
-        if (stage == ST_WIRES) drawWires(canvas);
+        // 3. Плата
+        drawPartIfPlaced(canvas, "board");
 
+        // 4. Винты
+        if (stage >= ST_SCREW) drawScrews(canvas);
+
+        // 5. Батарея — ПОД нижним экраном
+        drawPartIfPlaced(canvas, "battery");
+
+        // 6. Провода
+        if (stage >= ST_WIRES) drawWires(canvas);
+
+        // 7. Нижний экран — ПОВЕРХ батареи и платы (непрозрачный)
+        drawPartIfPlaced(canvas, "bottomScreen");
+
+        // 8. Динамики
+        drawPartIfPlaced(canvas, "speaker");
+
+        // 9. Панели кнопок
+        drawPartIfPlaced(canvas, "padLeft");
+        drawPartIfPlaced(canvas, "padRight");
+
+        // 10. Кнопки
+        drawPartIfPlaced(canvas, "btnDpad");
+        drawPartIfPlaced(canvas, "btnABXY");
+        drawPartIfPlaced(canvas, "btnL");
+        drawPartIfPlaced(canvas, "btnR");
+        drawPartIfPlaced(canvas, "btnSel");
+        drawPartIfPlaced(canvas, "btnStart");
+
+        // 11. Стилус
+        drawPartIfPlaced(canvas, "stylus");
+
+        // 12. Детали в панели (перетаскиваемые)
         List<String> ids = currentDragIds(stage);
         for (DragPart p : parts) if (!p.placed && ids.contains(p.id)) drawDraggable(canvas, p);
 
+        // 13. Прошивка
         if (stage == ST_FLASH) drawFlashOverlay(canvas, w, h);
+    }
+
+    private void drawPartIfPlaced(Canvas canvas, String id) {
+        for (DragPart p : parts) {
+            if (p.id.equals(id) && p.placed) {
+                drawPlaced(canvas, p);
+                return;
+            }
+        }
     }
 
     private void drawConsoleBase(Canvas canvas, RectF r) {
@@ -289,7 +313,7 @@ class GameView extends View {
             paint.setColor(Color.rgb(180, 185, 195));
             canvas.drawRoundRect(low, 18f, 18f, stroke);
 
-            boolean speakersPlaced = parts.get(7).placed;
+            boolean speakersPlaced = getPart("speaker").placed;
             if (!speakersPlaced) {
                 paint.setColor(Color.rgb(20, 22, 26));
                 canvas.drawRoundRect(new RectF(low.left + low.width()*0.04f, low.top + low.height()*0.08f,
@@ -323,6 +347,11 @@ class GameView extends View {
         }
     }
 
+    private DragPart getPart(String id) {
+        for (DragPart p : parts) if (p.id.equals(id)) return p;
+        return parts.get(0);
+    }
+
     private void drawPlaced(Canvas canvas, DragPart p) {
         RectF c = caseRect;
         float lowTop = c.top + c.height() * 0.50f;
@@ -334,13 +363,14 @@ class GameView extends View {
             canvas.drawRoundRect(sr, 8f, 8f, paint);
             paint.setColor(Color.rgb(70, 100, 130));
             canvas.drawRoundRect(sr, 8f, 8f, stroke);
-            // оранжевый шлейф — уходит вниз, под нижний экран
+            // оранжевый шлейф — уходит вниз
             paint.setColor(Color.rgb(240, 140, 40));
             canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.05f, c.top + c.height()*0.38f,
-                    c.centerX() + c.width()*0.05f, c.bottom - c.height()*0.30f), 4f, 4f, paint);
+                    c.centerX() + c.width()*0.05f, lowTop + c.height()*0.05f), 4f, 4f, paint);
         } else if (p.id.equals("bottomScreen")) {
             RectF sr = new RectF(c.centerX() - c.width()*0.30f, lowTop + c.height()*0.10f,
                     c.centerX() + c.width()*0.30f, c.bottom - c.height()*0.10f);
+            // непрозрачный экран — перекрывает плату и батарею
             paint.setColor(Color.rgb(10, 18, 30));
             canvas.drawRoundRect(sr, 8f, 8f, paint);
             paint.setColor(Color.rgb(70, 100, 130));
@@ -599,6 +629,7 @@ class GameView extends View {
                     if (Math.hypot(x - sx, y - sy) < 30f) {
                         screwsDone++;
                         if (screwsDone >= screwCount) stage = ST_BATTERY;
+                        layoutParts();
                         invalidate();
                         return true;
                     }
@@ -652,7 +683,8 @@ class GameView extends View {
                 float ex = wireEnd.get(activeWire)[0], ey = wireEnd.get(activeWire)[1];
                 if (Math.hypot(x - ex, y - ey) < 34f) {
                     wireDone++;
-                    if (wireDone >= wireCount) stage = ST_SPEAKERS;
+                    if (wireDone >= wireCount) stage = ST_BOTTOM_SCREEN;
+                    layoutParts();
                 }
                 activeWire = -1;
                 invalidate();
@@ -675,10 +707,10 @@ class GameView extends View {
                 if (stage == ST_BOTTOM) stage = ST_HINGE;
                 else if (stage == ST_HINGE) stage = ST_TOP;
                 else if (stage == ST_TOP) stage = ST_TOP_SCREEN;
-                else if (stage == ST_TOP_SCREEN) stage = ST_BOTTOM_SCREEN;
-                else if (stage == ST_BOTTOM_SCREEN) stage = ST_BOARD;
+                else if (stage == ST_TOP_SCREEN) stage = ST_BOARD;
                 else if (stage == ST_BOARD) stage = ST_SCREW;
                 else if (stage == ST_BATTERY) stage = ST_WIRES;
+                else if (stage == ST_BOTTOM_SCREEN) stage = ST_SPEAKERS;
                 else if (stage == ST_SPEAKERS) stage = ST_PADS;
                 else if (stage == ST_PADS) stage = ST_BUTTONS;
                 else if (stage == ST_BUTTONS) stage = ST_STYLUS;
