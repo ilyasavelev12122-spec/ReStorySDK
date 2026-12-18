@@ -59,6 +59,10 @@ class GameView(ctx: Context) : View(ctx) {
         style = Paint.Style.STROKE
         strokeWidth = 5f
     }
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(90, 0, 0, 0)
+        style = Paint.Style.FILL
+    }
 
     private var stage = Stage.BACK_COVER_DRAG
     private val parts = mutableListOf<DragPart>()
@@ -227,14 +231,19 @@ class GameView(ctx: Context) : View(ctx) {
 
         canvas.drawColor(Color.rgb(14, 16, 22))
 
+        // стол с тенью
         paint.color = Color.rgb(52, 42, 32)
         canvas.drawRect(tableRect, paint)
         paint.color = Color.rgb(70, 56, 42)
         canvas.drawRect(0f, h * 0.66f, w, h * 0.68f, paint)
+        shadow.color = Color.argb(70, 0, 0, 0)
+        canvas.drawRect(0f, h * 0.68f, w, h * 0.70f, shadow)
 
+        // верстак
         paint.color = Color.rgb(24, 27, 35)
         canvas.drawRect(0f, 0f, w * 0.69f, h * 0.66f, paint)
 
+        // панель деталей
         paint.color = Color.rgb(32, 36, 48)
         canvas.drawRect(panelRect, paint)
         paint.color = Color.rgb(50, 56, 74)
@@ -248,6 +257,10 @@ class GameView(ctx: Context) : View(ctx) {
         paint.color = Color.rgb(190, 200, 220)
         paint.textSize = h * 0.038f
         canvas.drawText(hintText(), 18f, h * 0.08f, paint)
+
+        // легкое свечение подсказки
+        paint.color = Color.argb(40, 120, 180, 255)
+        canvas.drawRect(10f, h * 0.045f, w * 0.68f, h * 0.10f, paint)
 
         drawConsoleBody(canvas, caseRect)
 
@@ -270,6 +283,10 @@ class GameView(ctx: Context) : View(ctx) {
     }
 
     private fun drawConsoleBody(canvas: Canvas, r: RectF) {
+        // тень
+        shadow.color = Color.argb(100, 0, 0, 0)
+        canvas.drawRoundRect(RectF(r.left + 8f, r.top + 10f, r.right + 8f, r.bottom + 10f), 30f, 30f, shadow)
+
         val p = Path()
         p.addRoundRect(RectF(r.left + r.width() * 0.10f, r.top + r.height() * 0.08f, r.right - r.width() * 0.10f, r.bottom - r.height() * 0.08f), 40f, 40f, Path.Direction.CW)
         p.addRoundRect(RectF(r.left, r.top + r.height() * 0.15f, r.left + r.width() * 0.18f, r.bottom - r.height() * 0.15f), 30f, 30f, Path.Direction.CW)
@@ -281,8 +298,11 @@ class GameView(ctx: Context) : View(ctx) {
         paint.color = Color.rgb(42, 45, 53)
         canvas.drawRoundRect(inner, 30f, 30f, paint)
 
+        // блик сверху
         paint.color = Color.rgb(70, 74, 86)
         canvas.drawRoundRect(RectF(inner.left + 10f, inner.top + 6f, inner.right - 10f, inner.top + 16f), 6f, 6f, paint)
+        paint.color = Color.argb(40, 255, 255, 255)
+        canvas.drawRoundRect(RectF(inner.left + 20f, inner.top + 18f, inner.right - 20f, inner.top + 24f), 4f, 4f, paint)
     }
 
     private fun drawPlaced(canvas: Canvas, p: DragPart) {
@@ -370,6 +390,8 @@ class GameView(ctx: Context) : View(ctx) {
 
     private fun drawDraggable(canvas: Canvas, p: DragPart) {
         val r = RectF(p.x, p.y, p.x + p.w, p.y + p.h)
+        shadow.color = Color.argb(80, 0, 0, 0)
+        canvas.drawRoundRect(RectF(r.left + 4f, r.top + 6f, r.right + 4f, r.bottom + 6f), 8f, 8f, shadow)
         paint.color = Color.rgb(45, 50, 64)
         canvas.drawRoundRect(r, 8f, 8f, paint)
         when (p.id) {
