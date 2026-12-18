@@ -30,10 +30,10 @@ class GameView extends View {
     private static final int ST_BOTTOM = 0;
     private static final int ST_HINGE = 1;
     private static final int ST_TOP = 2;
-    private static final int ST_TOP_SCREEN = 3;   // верхний экран + шлейф
-    private static final int ST_BOTTOM_SCREEN = 4; // нижний экран отдельно
+    private static final int ST_TOP_SCREEN = 3;
+    private static final int ST_BOTTOM_SCREEN = 4;
     private static final int ST_BOARD = 5;
-    private static final int ST_SCREW = 6;         // винты на плате
+    private static final int ST_SCREW = 6;
     private static final int ST_BATTERY = 7;
     private static final int ST_WIRES = 8;
     private static final int ST_SPEAKERS = 9;
@@ -94,13 +94,13 @@ class GameView extends View {
         parts.add(new DragPart("speaker", "ДИНАМИКИ", 90f, 40f));
         parts.add(new DragPart("padLeft", "ПАНЕЛЬ D-PAD", 65f, 55f));
         parts.add(new DragPart("padRight", "ПАНЕЛЬ ABXY", 65f, 55f));
-        parts.add(new DragPart("btnDpad", "D-PAD", 42f, 42f));
-        parts.add(new DragPart("btnABXY", "КНОПКИ", 42f, 42f));
-        parts.add(new DragPart("btnL", "L", 36f, 18f));
-        parts.add(new DragPart("btnR", "R", 36f, 18f));
-        parts.add(new DragPart("btnSel", "SELECT", 32f, 14f));
-        parts.add(new DragPart("btnStart", "START", 32f, 14f));
-        parts.add(new DragPart("stylus", "СТИЛУС", 110f, 10f));
+        parts.add(new DragPart("btnDpad", "D-PAD", 48f, 48f));
+        parts.add(new DragPart("btnABXY", "КНОПКИ", 48f, 48f));
+        parts.add(new DragPart("btnL", "L", 40f, 22f));
+        parts.add(new DragPart("btnR", "R", 40f, 22f));
+        parts.add(new DragPart("btnSel", "SELECT", 36f, 18f));
+        parts.add(new DragPart("btnStart", "START", 36f, 18f));
+        parts.add(new DragPart("stylus", "СТИЛУС", 110f, 12f));
     }
 
     private boolean isDragStage(int s) {
@@ -158,7 +158,7 @@ class GameView extends View {
     private void layoutParts() {
         float w = getWidth(), h = getHeight();
         List<String> ids = currentDragIds(stage);
-        float startY = h * 0.14f, gap = h * 0.105f;
+        float startY = h * 0.14f, gap = h * 0.095f;
         int idx = 0;
         for (DragPart p : parts) {
             if (!p.placed && ids.contains(p.id)) {
@@ -178,15 +178,13 @@ class GameView extends View {
         float bw = c.width() * 0.42f, bh = c.height() * 0.30f;
         float bx = c.centerX() - bw / 2f, by = lowTop + c.height() * 0.10f;
 
-        // Винты на плате
         screwPoints.add(new float[]{bx + 10f, by + 10f});
         screwPoints.add(new float[]{bx + bw - 10f, by + 10f});
         screwPoints.add(new float[]{bx + 10f, by + bh - 10f});
         screwPoints.add(new float[]{bx + bw - 10f, by + bh - 10f});
 
-        // Провода: батарея (слева от платы) → плата
-        float batX = c.left + c.width() * 0.12f;
-        float batY = lowTop + c.height() * 0.25f;
+        float batX = c.left + c.width() * 0.08f;
+        float batY = lowTop + c.height() * 0.22f;
         wireStart.add(new float[]{batX + 30f, batY + 10f});
         wireEnd.add(new float[]{bx + 10f, by + bh * 0.5f});
         wireStart.add(new float[]{batX + 30f, batY + 22f});
@@ -207,10 +205,8 @@ class GameView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();
-        // Серая стена
         canvas.drawColor(Color.rgb(120, 124, 130));
 
-        // Обычный стол (дерево)
         paint.setColor(Color.rgb(150, 110, 75));
         canvas.drawRect(tableRect, paint);
         paint.setColor(Color.rgb(170, 128, 90));
@@ -263,7 +259,6 @@ class GameView extends View {
             paint.setColor(Color.rgb(180, 185, 195));
             canvas.drawRoundRect(low, 18f, 18f, stroke);
 
-            // Чёрные квадраты на месте панелей кнопок (по умолчанию пусто)
             boolean speakersPlaced = parts.get(7).placed;
             if (!speakersPlaced) {
                 paint.setColor(Color.rgb(20, 22, 26));
@@ -309,7 +304,6 @@ class GameView extends View {
             canvas.drawRoundRect(sr, 8f, 8f, paint);
             paint.setColor(Color.rgb(70, 100, 130));
             canvas.drawRoundRect(sr, 8f, 8f, stroke);
-            // оранжевый шлейф
             paint.setColor(Color.rgb(240, 140, 40));
             canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.05f, c.top + c.height()*0.38f,
                     c.centerX() + c.width()*0.05f, c.bottom - c.height()*0.30f), 4f, 4f, paint);
@@ -321,7 +315,6 @@ class GameView extends View {
             paint.setColor(Color.rgb(70, 100, 130));
             canvas.drawRoundRect(sr, 8f, 8f, stroke);
         } else if (p.id.equals("board")) {
-            // Плата под нижним экраном (не выпирает)
             float bw = c.width() * 0.42f, bh = c.height() * 0.30f;
             float bx = c.centerX() - bw / 2f, by = lowTop + c.height() * 0.10f;
             paint.setColor(Color.rgb(20, 100, 50));
@@ -336,7 +329,6 @@ class GameView extends View {
             paint.setColor(Color.rgb(220, 220, 220));
             canvas.drawRect(batX + 60f, batY + 12f, batX + 68f, batY + 23f, paint);
         } else if (p.id.equals("speaker")) {
-            // Динамики на местах панелей (чёрные квадраты закрываются)
             RectF spL = new RectF(c.left + c.width()*0.04f, lowTop + c.height()*0.08f,
                     c.left + c.width()*0.25f, c.bottom - c.height()*0.10f);
             paint.setColor(Color.rgb(220, 224, 230));
@@ -562,7 +554,8 @@ class GameView extends View {
                 for (int i = parts.size() - 1; i >= 0; i--) {
                     DragPart p = parts.get(i);
                     if (p.placed || !ids.contains(p.id)) continue;
-                    if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) {
+                    // Увеличенный хитбокс для удобства
+                    if (x >= p.x - 10 && x <= p.x + p.w + 10 && y >= p.y - 10 && y <= p.y + p.h + 10) {
                         dragIndex = i;
                         dragDx = x - p.x;
                         dragDy = y - p.y;
@@ -573,7 +566,7 @@ class GameView extends View {
             } else if (stage == ST_SCREW) {
                 for (int i = 0; i < screwPoints.size(); i++) {
                     float sx = screwPoints.get(i)[0], sy = screwPoints.get(i)[1];
-                    if (Math.hypot(x - sx, y - sy) < 28f) {
+                    if (Math.hypot(x - sx, y - sy) < 30f) {
                         screwsDone++;
                         if (screwsDone >= screwCount) stage = ST_BATTERY;
                         invalidate();
@@ -584,7 +577,7 @@ class GameView extends View {
                 for (int i = 0; i < wireCount; i++) {
                     if (i < wireDone) continue;
                     float sx = wireStart.get(i)[0], sy = wireStart.get(i)[1];
-                    if (Math.hypot(x - sx, y - sy) < 28f) {
+                    if (Math.hypot(x - sx, y - sy) < 30f) {
                         activeWire = i;
                         break;
                     }
@@ -627,7 +620,7 @@ class GameView extends View {
                 invalidate();
             } else if (stage == ST_WIRES && activeWire >= 0) {
                 float ex = wireEnd.get(activeWire)[0], ey = wireEnd.get(activeWire)[1];
-                if (Math.hypot(x - ex, y - ey) < 30f) {
+                if (Math.hypot(x - ex, y - ey) < 34f) {
                     wireDone++;
                     if (wireDone >= wireCount) stage = ST_SPEAKERS;
                 }
