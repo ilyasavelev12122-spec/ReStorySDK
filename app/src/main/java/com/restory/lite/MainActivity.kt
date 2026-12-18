@@ -17,75 +17,52 @@ class MainActivity : Activity() {
 }
 
 class GameView(ctx: Context) : View(ctx) {
-    private val paint = Paint()
-    private var cursor = 0
-    private val parts = listOf("Корпус", "Экран", "Плата", "Аккумулятор", "D-pad", "Кнопки")
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 28f
+    }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(Color.rgb(25, 27, 34))
+        val w = width.toFloat()
+        val h = height.toFloat()
+        canvas.drawColor(Color.rgb(18, 20, 26))
 
+        // Стол (нижняя часть)
         paint.color = Color.rgb(64, 51, 38)
-        canvas.drawRect(0f, 380f, 960f, 540f, paint)
+        canvas.drawRect(0f, h * 0.62f, w, h, paint)
 
+        // Верхняя часть — верстак/зона сборки
+        paint.color = Color.rgb(28, 31, 40)
+        canvas.drawRect(w * 0.02f, h * 0.04f, w * 0.68f, h * 0.58f, paint)
+
+        // Панель деталей справа
+        paint.color = Color.rgb(38, 42, 55)
+        canvas.drawRect(w * 0.70f, h * 0.04f, w * 0.98f, h * 0.96f, paint)
+
+        // Надписи
         paint.color = Color.WHITE
-        paint.textSize = 32f
-        canvas.drawText("Детали:", 700f, 40f, paint)
-        for (i in cursor until parts.size) {
-            val y = 60f + i * 60f
-            paint.color = Color.rgb(45, 48, 58)
-            canvas.drawRect(700f, y, 900f, y + 45f, paint)
+        paint.textSize = h * 0.055f
+
+        canvas.drawText("СТОЛ", w * 0.04f, h * 0.96f, paint)
+        canvas.drawText("ДЕТАЛИ", w * 0.72f, h * 0.10f, paint)
+
+        // Список деталей
+        val parts = listOf("КОРПУС", "ПЛАТА", "ПРОВОДА")
+        paint.textSize = h * 0.045f
+        for ((i, name) in parts.withIndex()) {
+            val y = h * (0.20f + i * 0.12f)
+            paint.color = Color.rgb(58, 64, 82)
+            canvas.drawRect(w * 0.72f, y - h * 0.035f, w * 0.96f, y + h * 0.035f, paint)
             paint.color = Color.WHITE
-            paint.textSize = 28f
-            canvas.drawText(parts[i], 710f, y + 32f, paint)
+            canvas.drawText(name, w * 0.74f, y + h * 0.015f, paint)
         }
 
-        if (cursor > 0) {
-            paint.color = Color.rgb(70, 74, 86)
-            canvas.drawRoundRect(300f, 140f, 660f, 440f, 12f, 12f, paint)
-            paint.color = Color.rgb(35, 38, 45)
-            canvas.drawRoundRect(310f, 150f, 650f, 430f, 8f, 8f, paint)
-        }
-        if (cursor > 1) {
-            paint.color = Color.rgb(15, 20, 30)
-            canvas.drawRect(360f, 190f, 600f, 350f, paint)
-        }
-        if (cursor > 2) {
-            paint.color = Color.rgb(20, 90, 40)
-            canvas.drawRect(320f, 170f, 640f, 370f, paint)
-        }
-        if (cursor > 3) {
-            paint.color = Color.rgb(40, 40, 120)
-            canvas.drawRect(330f, 390f, 480f, 420f, paint)
-        }
-        if (cursor > 4) {
-            paint.color = Color.rgb(30, 30, 35)
-            canvas.drawCircle(190f, 300f, 30f, paint)
-        }
-        if (cursor > 5) {
-            paint.color = Color.rgb(30, 30, 35)
-            canvas.drawCircle(770f, 300f, 30f, paint)
-        }
-
-        paint.color = Color.WHITE
-        paint.textSize = 32f
-        canvas.drawText("Собрано: $cursor/${parts.size}", 20f, 40f, paint)
-        if (cursor >= parts.size) {
-            canvas.drawText("PortableStation собрана!", 20f, 80f, paint)
-        } else {
-            canvas.drawText("Тапай по деталям справа", 20f, 80f, paint)
-        }
+        // Подсказка
+        paint.color = Color.rgb(180, 190, 210)
+        paint.textSize = h * 0.04f
+        canvas.drawText("Демка: собери PortableStation", w * 0.04f, h * 0.12f, paint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN && cursor < parts.size) {
-            val x = event.x
-            val y = event.y
-            val iy = 60f + cursor * 60f
-            if (x in 700f..900f && y in iy..(iy + 45f)) {
-                cursor++
-                invalidate()
-            }
-        }
         return true
     }
 }
