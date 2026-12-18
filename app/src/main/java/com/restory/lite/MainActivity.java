@@ -149,7 +149,6 @@ class GameView extends View {
         super.onSizeChanged(w, h, oldw, oldh);
         panelRect.set(w * 0.72f, h * 0.04f, w * 0.98f, h * 0.96f);
         tableRect.set(0f, h * 0.66f, w, h);
-        // Приставка шире
         caseRect.set(w * 0.03f, h * 0.16f, w * 0.70f, h * 0.62f);
         layoutParts();
         layoutMinis();
@@ -172,35 +171,27 @@ class GameView extends View {
     private void layoutMinis() {
         screwPoints.clear(); solderPoints.clear(); latchPoints.clear(); wires.clear();
         RectF c = caseRect;
-        // Плата по центру
         float bw = c.width() * 0.50f, bh = c.height() * 0.36f;
         float bx = c.centerX() - bw / 2f, by = c.centerY() - bh / 2f;
 
-        // Винты
         screwPoints.add(new float[]{bx + 18f, by + 18f});
         screwPoints.add(new float[]{bx + bw - 18f, by + 18f});
         screwPoints.add(new float[]{bx + 18f, by + bh - 18f});
         screwPoints.add(new float[]{bx + bw - 18f, by + bh - 18f});
 
-        // Пайка
         float step = (bw - 70f) / (float)(solderCount - 1);
         for (int i = 0; i < solderCount; i++) {
             solderPoints.add(new float[]{bx + 35f + i * step, by + bh * 0.65f});
         }
 
-        // Защёлки по бокам
         latchPoints.add(new float[]{c.left + c.width() * 0.22f, c.top + c.height() * 0.38f});
         latchPoints.add(new float[]{c.left + c.width() * 0.78f, c.top + c.height() * 0.38f});
 
-        // Провода: 3 разные пары в разных местах, не кучей
         int[] colors = {Color.rgb(230, 90, 90), Color.rgb(90, 180, 230), Color.rgb(240, 210, 90)};
-        // 1-й: левый верх → правый верх
         wires.add(new WirePair(c.left + c.width()*0.25f, c.top + c.height()*0.72f,
                 c.left + c.width()*0.70f, c.top + c.height()*0.72f, colors[0]));
-        // 2-й: левый низ → правый низ
         wires.add(new WirePair(c.left + c.width()*0.28f, c.top + c.height()*0.82f,
                 c.left + c.width()*0.74f, c.top + c.height()*0.82f, colors[1]));
-        // 3-й: центр → низ
         wires.add(new WirePair(c.left + c.width()*0.46f, c.top + c.height()*0.68f,
                 c.left + c.width()*0.52f, c.top + c.height()*0.90f, colors[2]));
 
@@ -230,7 +221,6 @@ class GameView extends View {
             postInvalidateOnAnimation();
         }
 
-        // Тёмный стол с бликом
         canvas.drawColor(Color.rgb(12, 14, 20));
         paint.setColor(Color.rgb(44, 36, 28));
         canvas.drawRect(tableRect, paint);
@@ -239,11 +229,9 @@ class GameView extends View {
         shadow.setColor(Color.argb(90, 0, 0, 0));
         canvas.drawRect(0f, h * 0.68f, w, h * 0.72f, shadow);
 
-        // Верстак
         paint.setColor(Color.rgb(22, 25, 33));
         canvas.drawRect(0f, 0f, w * 0.71f, h * 0.66f, paint);
 
-        // Панель деталей
         paint.setColor(Color.rgb(30, 34, 46));
         canvas.drawRect(panelRect, paint);
         paint.setColor(Color.rgb(52, 58, 78));
@@ -254,27 +242,22 @@ class GameView extends View {
         canvas.drawText("ДЕТАЛИ", panelRect.left + 18f, panelRect.top + h * 0.07f, paint);
         canvas.drawText("СТОЛ", 18f, h * 0.95f, paint);
 
-        // Подсказка с плашкой
         paint.setColor(Color.argb(50, 120, 180, 255));
         canvas.drawRect(10f, h * 0.045f, w * 0.70f, h * 0.105f, paint);
         paint.setColor(Color.rgb(200, 210, 230));
         paint.setTextSize(h * 0.038f);
         canvas.drawText(hintText(), 18f, h * 0.085f, paint);
 
-        // Корпус
         drawConsoleBody(canvas, caseRect);
 
-        // Размещённые детали
         for (DragPart p : parts) if (p.placed) drawPlaced(canvas, p);
 
-        // Мини-игры
         if (stage == ST_BOARD_SCREW) drawScrews(canvas);
         else if (stage == ST_SOLDER) drawSolder(canvas);
         else if (stage == ST_WIRES) drawWires(canvas);
         else if (stage == ST_SCREEN_CABLE) drawCable(canvas);
         else if (stage == ST_TOP_COVER_LATCH) drawLatches(canvas);
 
-        // Перетаскиваемые детали
         List<String> ids = currentDragIds(stage);
         for (DragPart p : parts) if (!p.placed && ids.contains(p.id)) drawDraggable(canvas, p);
 
@@ -282,32 +265,26 @@ class GameView extends View {
     }
 
     private void drawConsoleBody(Canvas canvas, RectF r) {
-        // Тень
         shadow.setColor(Color.argb(110, 0, 0, 0));
         canvas.drawRoundRect(new RectF(r.left + 10f, r.top + 12f, r.right + 10f, r.bottom + 12f), 34f, 34f, shadow);
 
-        // Ушки
         Path p = new Path();
         p.addRoundRect(new RectF(r.left + r.width() * 0.12f, r.top + r.height() * 0.10f, r.right - r.width() * 0.12f, r.bottom - r.height() * 0.10f), 38f, 38f, Path.Direction.CW);
         p.addRoundRect(new RectF(r.left, r.top + r.height() * 0.16f, r.left + r.width() * 0.20f, r.bottom - r.height() * 0.16f), 34f, 34f, Path.Direction.CW);
         p.addRoundRect(new RectF(r.right - r.width() * 0.20f, r.top + r.height() * 0.16f, r.right, r.bottom - r.height() * 0.16f), 34f, 34f, Path.Direction.CW);
 
-        // Контрастный корпус (светлее стола)
         paint.setColor(Color.rgb(48, 52, 64));
         canvas.drawPath(p, paint);
 
-        // Внутренняя часть
         RectF inner = new RectF(r.left + r.width() * 0.06f, r.top + r.height() * 0.12f, r.right - r.width() * 0.06f, r.bottom - r.height() * 0.12f);
         paint.setColor(Color.rgb(62, 67, 82));
         canvas.drawRoundRect(inner, 30f, 30f, paint);
 
-        // Блик
         paint.setColor(Color.rgb(95, 100, 120));
         canvas.drawRoundRect(new RectF(inner.left + 12f, inner.top + 8f, inner.right - 12f, inner.top + 18f), 8f, 8f, paint);
         paint.setColor(Color.argb(60, 255, 255, 255));
         canvas.drawRoundRect(new RectF(inner.left + 24f, inner.top + 22f, inner.right - 24f, inner.top + 28f), 6f, 6f, paint);
 
-        // Тёмный вырез экрана
         RectF scr = new RectF(inner.left + inner.width() * 0.14f, inner.top + inner.height() * 0.16f,
                 inner.right - inner.width() * 0.14f, inner.bottom - inner.height() * 0.22f);
         paint.setColor(Color.rgb(14, 18, 28));
@@ -320,14 +297,12 @@ class GameView extends View {
         float bw = c.width() * 0.50f, bh = c.height() * 0.36f;
 
         if (p.id.equals("back")) {
-            // Задняя крышка с вырезом под экран
             RectF cr = new RectF(c.left + c.width()*0.12f, c.top + c.height()*0.12f,
                     c.right - c.width()*0.12f, c.bottom - c.height()*0.12f);
             paint.setColor(Color.rgb(40, 44, 54));
             canvas.drawRoundRect(cr, 12f, 12f, paint);
             paint.setColor(Color.rgb(85, 90, 108));
             canvas.drawRoundRect(cr, 12f, 12f, stroke);
-            // Вырез под экран (не на всю крышку!)
             RectF cut = new RectF(cr.left + cr.width()*0.18f, cr.top + cr.height()*0.14f,
                     cr.right - cr.width()*0.18f, cr.bottom - cr.height()*0.30f);
             paint.setColor(Color.rgb(16, 18, 24));
@@ -342,7 +317,6 @@ class GameView extends View {
             paint.setColor(Color.rgb(90, 90, 100));
             canvas.drawCircle(br.centerX(), br.bottom - 12f, 8f, paint);
         } else if (p.id.equals("battery")) {
-            // Батарея по центру низа
             RectF br = new RectF(cx - bw*0.32f, cy + bh*0.48f, cx + bw*0.32f, cy + bh*0.66f);
             paint.setColor(Color.rgb(42, 42, 125));
             canvas.drawRoundRect(br, 6f, 6f, paint);
@@ -371,14 +345,12 @@ class GameView extends View {
             paint.setColor(Color.rgb(60, 64, 78));
             canvas.drawRoundRect(new RectF(c.right - c.width()*0.28f, c.top + 6f, c.right - c.width()*0.16f, c.top + 28f), 6f, 6f, paint);
         } else if (p.id.equals("top")) {
-            // Верхняя крышка с вырезом под экран (как PSP)
             RectF tr = new RectF(c.left + c.width()*0.10f, c.top + c.height()*0.10f,
                     c.right - c.width()*0.10f, c.bottom - c.height()*0.10f);
             paint.setColor(Color.rgb(46, 50, 62));
             canvas.drawRoundRect(tr, 12f, 12f, paint);
             paint.setColor(Color.rgb(100, 105, 125));
             canvas.drawRoundRect(tr, 12f, 12f, stroke);
-            // Вырез под экран
             RectF cut = new RectF(tr.left + tr.width()*0.18f, tr.top + tr.height()*0.12f,
                     tr.right - tr.width()*0.18f, tr.bottom - tr.height()*0.28f);
             paint.setColor(Color.rgb(12, 16, 24));
@@ -416,7 +388,6 @@ class GameView extends View {
         if (p.id.equals("back")) {
             paint.setColor(Color.rgb(45, 49, 60));
             canvas.drawRoundRect(new RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 6f), 6f, 6f, paint);
-            // мини-вырез
             paint.setColor(Color.rgb(18, 20, 26));
             canvas.drawRoundRect(new RectF(r.left + 20f, r.top + 12f, r.right - 20f, r.bottom - 16f), 4f, 4f, paint);
         } else if (p.id.equals("board")) {
@@ -729,4 +700,4 @@ class GameView extends View {
         }
         layoutParts();
     }
-                        }
+                                       }
