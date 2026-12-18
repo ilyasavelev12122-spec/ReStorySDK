@@ -155,15 +155,18 @@ class GameView extends View {
         layoutMinis();
     }
 
+    // ВСЕ детали спавнятся ТОЛЬКО в панели "ДЕТАЛИ" справа
     private void layoutParts() {
         float w = getWidth(), h = getHeight();
         List<String> ids = currentDragIds(stage);
-        float startY = h * 0.14f, gap = h * 0.095f;
+        float panelLeft = panelRect.left + 12f;
+        float panelTop = panelRect.top + h * 0.09f;
+        float gap = h * 0.095f;
         int idx = 0;
         for (DragPart p : parts) {
             if (!p.placed && ids.contains(p.id)) {
-                p.x = w * 0.74f;
-                p.y = startY + idx * gap;
+                p.x = panelLeft;
+                p.y = panelTop + idx * gap;
                 idx++;
             }
         }
@@ -230,8 +233,35 @@ class GameView extends View {
         paint.setTextSize(h * 0.034f);
         canvas.drawText(hintText(), 18f, h * 0.085f, paint);
 
+        // === Z-ORDER: сначала корпус, потом плата/шлейф, ПОТОМ экраны (они перекрывают) ===
         drawConsoleBase(canvas, caseRect);
-        for (DragPart p : parts) if (p.placed) drawPlaced(canvas, p);
+
+        // Плата и шлейф — ДО экранов
+        for (DragPart p : parts) {
+            if (p.placed && (p.id.equals("board") || p.id.equals("topScreen") && false)) {
+                drawPlaced(canvas, p);
+            }
+        }
+        // Рисуем плату отдельно, чтобы экран её перекрыл
+        for (DragPart p : parts) {
+            if (p.placed && p.id.equals("board")) drawPlaced(canvas, p);
+        }
+        // Шлейф верхнего экрана (часть topScreen) — тоже под нижним экраном
+        for (DragPart p : parts) {
+            if (p.placed && p.id.equals("topScreen")) drawPlaced(canvas, p);
+        }
+        // Верхний экран — под верхней частью, но над шлейфом
+        // Нижний экран — ПОВЕРХ платы и шлейфа
+        for (DragPart p : parts) {
+            if (p.placed && p.id.equals("bottomScreen")) drawPlaced(canvas, p);
+        }
+        // Остальные placed-детали (батарея, динамики, панели, кнопки, стилус)
+        for (DragPart p : parts) {
+            if (p.placed && !p.id.equals("board") && !p.id.equals("topScreen")
+                    && !p.id.equals("bottomScreen")) {
+                drawPlaced(canvas, p);
+            }
+        }
 
         if (stage == ST_SCREW) drawScrews(canvas);
         if (stage == ST_WIRES) drawWires(canvas);
@@ -304,6 +334,7 @@ class GameView extends View {
             canvas.drawRoundRect(sr, 8f, 8f, paint);
             paint.setColor(Color.rgb(70, 100, 130));
             canvas.drawRoundRect(sr, 8f, 8f, stroke);
+            // оранжевый шлейф — уходит вниз, под нижний экран
             paint.setColor(Color.rgb(240, 140, 40));
             canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.05f, c.top + c.height()*0.38f,
                     c.centerX() + c.width()*0.05f, c.bottom - c.height()*0.30f), 4f, 4f, paint);
@@ -656,4 +687,4 @@ class GameView extends View {
         }
         layoutParts();
     }
-                        }
+}
