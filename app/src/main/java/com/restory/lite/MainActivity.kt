@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.hypot
+import kotlin.random.Random
 
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,11 +39,18 @@ enum class Stage {
 data class DragPart(
     val id: String,
     val name: String,
-    var x: Float,
-    var y: Float,
+    var x: Float = 0f,
+    var y: Float = 0f,
     val w: Float,
     val h: Float,
     var placed: Boolean = false
+)
+
+data class WirePair(
+    val ax: Float, val ay: Float,
+    val bx: Float, val by: Float,
+    var color: Int,
+    var done: Boolean = false
 )
 
 class GameView(ctx: Context) : View(ctx) {
@@ -62,34 +70,43 @@ class GameView(ctx: Context) : View(ctx) {
     private var screwsDone = 0
     private val screwCount = 4
     private var solderDone = 0
-    private val solderCount = 3
-    private var flashCount = 0
-    private val flashNeed = 3
+    private val solderCount = 4
+    private var flashProgress = 0
+    private val flashNeed = 8
+    private val flashSymbols = mutableListOf<Pair<Char, Boolean>>()
+    private var flashTime = 0f
+    private var flashTargetIndex = -1
     private var wireDone = 0
     private val wireCount = 3
+    private val wires = mutableListOf<WirePair>()
     private var activeWire = -1
-    private var lastX = 0f
-    private var lastY = 0f
+    private var curX = 0f
+    private var curY = 0f
     private var cableConnected = false
     private var latchesDone = 0
     private val latchCount = 2
+    private val rnd = Random(System.currentTimeMillis())
 
-    // позиции для мини-игр (заполняются в layout)
+    // области (вычисляются в onSizeChanged)
+    private var caseRect = RectF()
+    private var panelRect = RectF()
+    private var tableRect = RectF()
     private val screwPoints = mutableListOf<Pair<Float, Float>>()
     private val solderPoints = mutableListOf<Pair<Float, Float>>()
-    private val wirePoints = mutableListOf<Pair<Pair<Float, Float>, Pair<Float, Float>>>()
+    private val latchPoints = mutableListOf<Pair<Float, Float>>()
 
+    // общая подложка-градиент (рисуем 1 раз в Bitmap не будем — просто полосы)
     init {
-        parts.add(DragPart("back", "ЗАДНЯЯ КРЫШКА", 0f, 0f, 160f, 90f))
-        parts.add(DragPart("board", "ПЛАТА", 0f, 0f, 150f, 90f))
-        parts.add(DragPart("battery", "БАТАРЕЯ", 0f, 0f, 110f, 50f))
-        parts.add(DragPart("screen", "ЭКРАН", 0f, 0f, 130f, 80f))
-        parts.add(DragPart("cross", "КРЕСТОВИНА", 0f, 0f, 70f, 70f))
-        parts.add(DragPart("stick", "СТИК", 0f, 0f, 60f, 60f))
-        parts.add(DragPart("trigger1", "ТРИГГЕР 1", 0f, 0f, 70f, 40f))
-        parts.add(DragPart("trigger2", "ТРИГГЕР 2", 0f, 0f, 70f, 40f))
-        parts.add(DragPart("cross2", "КРЕСТОВИНА 2", 0f, 0f, 70f, 70f))
-        parts.add(DragPart("top", "КРЫШКА", 0f, 0f, 180f, 80f))
+        parts.add(DragPart("back", "ЗАДНЯЯ КРЫШКА", w = 150f, h = 80f))
+        parts.add(DragPart("board", "ПЛАТА", w = 140f, h = 80f))
+        parts.add(DragPart("battery", "БАТАРЕЯ", w = 100f, h = 44f))
+        parts.add(DragPart("screen", "ЭКРАН", w = 140f, h = 80f))
+        parts.add(DragPart("cross", "D-PAD", w = 56f, h = 56f))
+        parts.add(DragPart("stick", "СТИК", w = 46f, h = 46f))
+        parts.add(DragPart("trigger1", "L", w = 54f, h = 30f))
+        parts.add(DragPart("trigger2", "R", w = 54f, h = 30f))
+        parts.add(DragPart("cross2", "КНОПКИ", w = 56f, h = 56f))
+        parts.add(DragPart("top", "КРЫШКА", w = 170f, h = 76f))
     }
 
     private fun isDragStage(s: Stage): Boolean = when (s) {
@@ -109,239 +126,319 @@ class GameView(ctx: Context) : View(ctx) {
     }
 
     private fun hintText(): String = when (stage) {
-        Stage.BACK_COVER_DRAG -> "1. Перетащи ЗАДНЮЮ КРЫШКУ на стол"
-        Stage.BOARD_DRAG -> "2. Установи ПЛАТУ"
-        Stage.BOARD_SCREW -> "2. Прикрути плату: тапай по винтам ($screwsDone/$screwCount)"
+        Stage.BACK_COVER_DRAG -> "1. Перетащи ЗАДНЮЮ КРЫШКУ на консоль"
+        Stage.BOARD_DRAG -> "2. Установи ПЛАТУ в корпус"
+        Stage.BOARD_SCREW -> "2. Прикрути плату: тапай винты ($screwsDone/$screwCount)"
         Stage.SOLDER -> "3. Паяй: веди пальцем по контактам ($solderDone/$solderCount)"
-        Stage.FLASH -> "4. Прошей плату: тапай ПРОШИТЬ ($flashCount/$flashNeed)"
+        Stage.FLASH -> "4. Прошивка: жми на подсвеченные символы ($flashProgress/$flashNeed)"
         Stage.BATTERY_DRAG -> "5. Поставь БАТАРЕЮ"
-        Stage.WIRES -> "6. Проведи провода между точками ($wireDone/$wireCount)"
+        Stage.WIRES -> "6. Соедини провода ($wireDone/$wireCount)"
         Stage.SCREEN_DRAG -> "7. Установи ЭКРАН"
-        Stage.SCREEN_CABLE -> "7. Соедини шлейф с платой"
-        Stage.BUTTONS -> "8. Установи кнопки (крестовины, стик, триггеры)"
+        Stage.SCREEN_CABLE -> "7. Соедини шлейф экрана с платой"
+        Stage.BUTTONS -> "8. Установи кнопки (D-pad, стик, L/R, кнопки)"
         Stage.TOP_COVER_DRAG -> "9. Поставь верхнюю КРЫШКУ"
-        Stage.TOP_COVER_LATCH -> "9. Закрепи крышку: тапни по 2 защёлкам ($latchesDone/$latchCount)"
+        Stage.TOP_COVER_LATCH -> "9. Закрепи крышку: тапни защёлки ($latchesDone/$latchCount)"
         Stage.DONE -> "Готово! PortableStation собрана"
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        panelRect = RectF(w * 0.70f, h * 0.04f, w * 0.98f, h * 0.96f)
+        tableRect = RectF(0f, h * 0.66f, w, h)
+        caseRect = RectF(w * 0.05f, h * 0.14f, w * 0.68f, h * 0.60f)
+        layoutParts()
+        layoutMinis()
     }
 
     private fun layoutParts() {
         val w = width.toFloat()
         val h = height.toFloat()
-        val panelLeft = w * 0.72f
-        val startY = h * 0.20f
-        val gap = h * 0.12f
-
         val ids = currentDragIds(stage)
         val list = parts.filter { it.id in ids && !it.placed }
+        val startY = h * 0.17f
+        val gap = h * 0.11f
         for ((i, p) in list.withIndex()) {
-            p.x = panelLeft + w * 0.02f
+            p.x = w * 0.72f
             p.y = startY + i * gap
         }
     }
 
-    private fun layoutMini() {
-        val w = width.toFloat()
-        val h = height.toFloat()
+    private fun layoutMinis() {
         screwPoints.clear()
         solderPoints.clear()
-        wirePoints.clear()
-        val bx = w * 0.34f
-        val by = h * 0.30f
-        for (i in 0 until screwCount) {
-            screwPoints.add(Pair(bx + (i % 2) * 120f, by + (i / 2) * 80f))
-        }
+        latchPoints.clear()
+        wires.clear()
+
+        val c = caseRect
+        val bw = c.width() * 0.55f
+        val bh = c.height() * 0.40f
+        val bx = c.centerX() - bw / 2
+        val by = c.centerY() - bh / 2
+
+        // винты платы (внутри области консоли)
+        screwPoints.add(Pair(bx + 20f, by + 20f))
+        screwPoints.add(Pair(bx + bw - 20f, by + 20f))
+        screwPoints.add(Pair(bx + 20f, by + bh - 20f))
+        screwPoints.add(Pair(bx + bw - 20f, by + bh - 20f))
+
+        // контакты пайки
         for (i in 0 until solderCount) {
-            solderPoints.add(Pair(bx + 40f + i * 50f, by + 120f))
+            solderPoints.add(Pair(bx + 40f + i * (bw - 80f) / (solderCount - 1), by + bh * 0.7f))
         }
+
+        // защёлки крышки
+        latchPoints.add(Pair(c.left + c.width() * 0.2f, c.top + c.height() * 0.35f))
+        latchPoints.add(Pair(c.left + c.width() * 0.8f, c.top + c.height() * 0.35f))
+
+        // провода: случайные пары внутри консоли
+        val colors = intArrayOf(
+            Color.rgb(220, 70, 70),
+            Color.rgb(70, 170, 220),
+            Color.rgb(230, 200, 70)
+        )
         for (i in 0 until wireCount) {
-            wirePoints.add(
-                Pair(
-                    Pair(bx + 20f, by + 140f + i * 30f),
-                    Pair(bx + 180f, by + 150f + i * 30f)
-                )
-            )
+            val ax = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
+            val ay = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
+            val bx = c.left + c.width() * (0.25f + rnd.nextFloat() * 0.5f)
+            val by = c.top + c.height() * (0.55f + rnd.nextFloat() * 0.3f)
+            wires.add(WirePair(ax, ay, bx, by, colors[i]))
         }
+
+        // прошивка: сетка символов
+        generateFlashGrid()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        layoutParts()
-        layoutMini()
+    private fun generateFlashGrid() {
+        flashSymbols.clear()
+        val chars = "ABCDEF0123456789"
+        for (i in 0 until 12) {
+            flashSymbols.add(Pair(chars[rnd.nextInt(chars.length)], false))
+        }
+        flashTargetIndex = rnd.nextInt(flashSymbols.size)
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        canvas.drawColor(Color.rgb(18, 20, 26))
+
+        // фон
+        canvas.drawColor(Color.rgb(14, 16, 22))
 
         // стол
-        paint.color = Color.rgb(64, 51, 38)
-        canvas.drawRect(0f, h * 0.62f, w, h, paint)
+        paint.color = Color.rgb(52, 42, 32)
+        canvas.drawRect(tableRect, paint)
+        paint.color = Color.rgb(70, 56, 42)
+        canvas.drawRect(0f, h * 0.66f, w, h * 0.68f, paint)
 
-        // верстак
-        paint.color = Color.rgb(28, 31, 40)
-        canvas.drawRect(w * 0.02f, h * 0.04f, w * 0.68f, h * 0.58f, paint)
+        // верстак-подложка
+        paint.color = Color.rgb(24, 27, 35)
+        canvas.drawRect(0f, 0f, w * 0.69f, h * 0.66f, paint)
 
-        // панель
-        paint.color = Color.rgb(38, 42, 55)
-        canvas.drawRect(w * 0.70f, h * 0.04f, w * 0.98f, h * 0.96f, paint)
+        // панель деталей
+        paint.color = Color.rgb(32, 36, 48)
+        canvas.drawRect(panelRect, paint)
+        paint.color = Color.rgb(50, 56, 74)
+        canvas.drawRect(panelRect.left, panelRect.top, panelRect.right, panelRect.top + 4f, paint)
 
+        // заголовки
         paint.color = Color.WHITE
         paint.textSize = h * 0.055f
-        canvas.drawText("СТОЛ", w * 0.04f, h * 0.96f, paint)
-        canvas.drawText("ДЕТАЛИ", w * 0.72f, h * 0.10f, paint)
+        canvas.drawText("ДЕТАЛИ", panelRect.left + 18f, panelRect.top + h * 0.07f, paint)
+        canvas.drawText("СТОЛ", 18f, h * 0.95f, paint)
 
-        paint.color = Color.rgb(180, 190, 210)
-        paint.textSize = h * 0.04f
-        canvas.drawText(hintText(), w * 0.04f, h * 0.12f, paint)
+        // подсказка
+        paint.color = Color.rgb(190, 200, 220)
+        paint.textSize = h * 0.038f
+        canvas.drawText(hintText(), 18f, h * 0.08f, paint)
 
-        // базовый корпус (виден всегда после старта)
-        drawBaseCase(canvas, w, h)
+        // корпус консоли
+        drawConsoleBody(canvas, caseRect)
 
         // размещённые детали
-        for (p in parts) if (p.placed) drawPlaced(canvas, p, w, h)
+        for (p in parts) if (p.placed) drawPlaced(canvas, p)
 
-        // мини-игры
+        // мини-игры внутри консоли
         when (stage) {
             Stage.BOARD_SCREW -> drawScrews(canvas)
             Stage.SOLDER -> drawSolder(canvas)
-            Stage.FLASH -> drawFlash(canvas, w, h)
+            Stage.FLASH -> drawFlash(canvas)
             Stage.WIRES -> drawWires(canvas)
-            Stage.SCREEN_CABLE -> drawCable(canvas, w, h)
-            Stage.TOP_COVER_LATCH -> drawLatches(canvas, w, h)
+            Stage.SCREEN_CABLE -> drawCable(canvas)
+            Stage.TOP_COVER_LATCH -> drawLatches(canvas)
             else -> {}
         }
 
-        // перетаскиваемые детали
-        for (p in parts) {
-            if (!p.placed && p.id in currentDragIds(stage)) drawPart(canvas, p)
-        }
+        // перетаскиваемые детали в панели
+        for (p in parts) if (!p.placed && p.id in currentDragIds(stage)) drawDraggable(canvas, p)
     }
 
-    private fun drawBaseCase(canvas: Canvas, w: Float, h: Float) {
-        // корпус PortableStation — как на фото
-        val left = w * 0.12f
-        val top = h * 0.20f
-        val right = w * 0.60f
-        val bottom = h * 0.58f
-        paint.color = Color.rgb(35, 38, 45)
-        canvas.drawRoundRect(RectF(left, top, right, bottom), 20f, 20f, paint)
+    private fun drawConsoleBody(canvas: Canvas, r: RectF) {
+        val p = Path()
+        // Задняя подложка-корпус (как PSP, менее детально)
+        p.addRoundRect(RectF(r.left + r.width() * 0.10f, r.top + r.height() * 0.08f, r.right - r.width() * 0.10f, r.bottom - r.height() * 0.08f), 40f, 40f, Path.Direction.CW)
+        // "ушки" слева/справа
+        p.addRoundRect(RectF(r.left, r.top + r.height() * 0.15f, r.left + r.width() * 0.18f, r.bottom - r.height() * 0.15f), 30f, 30f, Path.Direction.CW)
+        p.addRoundRect(RectF(r.right - r.width() * 0.18f, r.top + r.height() * 0.15f, r.right, r.bottom - r.height() * 0.15f), 30f, 30f, Path.Direction.CW)
+        paint.color = Color.rgb(28, 30, 36)
+        canvas.drawPath(p, paint)
+
+        // внутренний корпус
+        val inner = RectF(r.left + r.width() * 0.05f, r.top + r.height() * 0.10f, r.right - r.width() * 0.05f, r.bottom - r.height() * 0.10f)
+        paint.color = Color.rgb(42, 45, 53)
+        canvas.drawRoundRect(inner, 30f, 30f, paint)
+
+        // блик-полоса
         paint.color = Color.rgb(70, 74, 86)
-        canvas.drawRoundRect(RectF(left + 10f, top + 10f, right - 10f, bottom - 10f), 14f, 14f, stroke)
-        // вырез экрана
-        paint.color = Color.rgb(15, 20, 30)
-        canvas.drawRect(left + 30f, top + 30f, right - 30f, bottom - 30f, paint)
+        canvas.drawRoundRect(RectF(inner.left + 10f, inner.top + 6f, inner.right - 10f, inner.top + 16f), 6f, 6f, paint)
     }
 
-    private fun drawPlaced(canvas: Canvas, p: DragPart, w: Float, h: Float) {
-        val cx = w * 0.36f
-        val cy = h * 0.40f
+    private fun drawPlaced(canvas: Canvas, p: DragPart) {
+        val c = caseRect
+        val cx = c.centerX()
+        val cy = c.centerY()
+        val bw = c.width() * 0.55f
+        val bh = c.height() * 0.40f
+
         when (p.id) {
             "back" -> {
-                paint.color = Color.rgb(50, 54, 66)
-                canvas.drawRoundRect(RectF(cx - 140f, cy - 80f, cx + 140f, cy + 80f), 12f, 12f, paint)
-                paint.color = Color.rgb(90, 94, 110)
-                canvas.drawRoundRect(RectF(cx - 130f, cy - 70f, cx + 130f, cy + 70f), 8f, 8f, stroke)
+                paint.color = Color.rgb(38, 41, 49)
+                canvas.drawRoundRect(RectF(cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2), 10f, 10f, paint)
+                paint.color = Color.rgb(70, 74, 86)
+                canvas.drawRoundRect(RectF(cx - bw / 2 + 8f, cy - bh / 2 + 8f, cx + bw / 2 - 8f, cy + bh / 2 - 8f), 8f, 8f, stroke)
             }
             "board" -> {
-                paint.color = Color.rgb(20, 90, 40)
-                canvas.drawRoundRect(RectF(cx - 110f, cy - 60f, cx + 110f, cy + 60f), 6f, 6f, paint)
-                paint.color = Color.rgb(200, 200, 80)
-                canvas.drawRect(cx - 90f, cy - 40f, cx - 60f, cy - 10f, paint)
-                canvas.drawRect(cx + 60f, cy - 40f, cx + 90f, cy - 10f, paint)
+                val br = RectF(cx - bw * 0.42f, cy - bh * 0.30f, cx + bw * 0.42f, cy + bh * 0.30f)
+                paint.color = Color.rgb(22, 90, 45)
+                canvas.drawRoundRect(br, 6f, 6f, paint)
+                paint.color = Color.rgb(190, 190, 80)
+                canvas.drawRect(br.left + 12f, br.top + 10f, br.left + 36f, br.top + 34f, paint)
+                canvas.drawRect(br.right - 36f, br.top + 10f, br.right - 12f, br.top + 34f, paint)
                 paint.color = Color.rgb(80, 80, 90)
-                canvas.drawCircle(cx, cy + 35f, 10f, paint)
+                canvas.drawCircle(br.centerX(), br.bottom - 12f, 8f, paint)
             }
             "battery" -> {
-                paint.color = Color.rgb(40, 40, 120)
-                canvas.drawRoundRect(RectF(cx - 90f, cy - 20f, cx + 90f, cy + 20f), 6f, 6f, paint)
-                paint.color = Color.rgb(200, 200, 200)
-                canvas.drawRect(cx + 90f, cy - 10f, cx + 100f, cy + 10f, paint)
+                val br = RectF(cx - bw * 0.35f, cy + bh * 0.35f, cx + bw * 0.35f, cy + bh * 0.55f)
+                paint.color = Color.rgb(36, 36, 110)
+                canvas.drawRoundRect(br, 6f, 6f, paint)
+                paint.color = Color.rgb(210, 210, 210)
+                canvas.drawRect(br.right, br.centerY() - 6f, br.right + 8f, br.centerY() + 6f, paint)
             }
             "screen" -> {
-                paint.color = Color.rgb(10, 20, 35)
-                canvas.drawRoundRect(RectF(cx - 120f, cy - 70f, cx + 120f, cy + 70f), 8f, 8f, paint)
-                paint.color = Color.rgb(60, 90, 120)
-                canvas.drawRoundRect(RectF(cx - 112f, cy - 62f, cx + 112f, cy + 62f), 6f, 6f, stroke)
+                val sr = RectF(cx - bw * 0.55f, cy - bh * 0.50f, cx + bw * 0.55f, cy + bh * 0.50f)
+                paint.color = Color.rgb(10, 18, 30)
+                canvas.drawRoundRect(sr, 8f, 8f, paint)
+                paint.color = Color.rgb(70, 100, 130)
+                canvas.drawRoundRect(RectF(sr.left + 6f, sr.top + 6f, sr.right - 6f, sr.bottom - 6f), 6f, 6f, stroke)
             }
-            "cross" -> drawCross(canvas, cx - 150f, cy + 80f)
-            "cross2" -> drawCross(canvas, cx + 150f, cy + 80f)
+            "cross" -> {
+                val x = cx - bw * 0.55f; val y = cy - bh * 0.10f
+                drawDpad(canvas, x, y)
+            }
+            "cross2" -> {
+                val x = cx + bw * 0.55f; val y = cy - bh * 0.10f
+                drawFaceButtons(canvas, x, y)
+            }
             "stick" -> {
-                paint.color = Color.rgb(30, 30, 35)
-                canvas.drawCircle(cx - 150f, cy + 140f, 24f, paint)
+                val x = cx - bw * 0.55f; val y = cy + bh * 0.55f
+                paint.color = Color.rgb(28, 28, 34)
+                canvas.drawCircle(x, y, 18f, paint)
+                paint.color = Color.rgb(80, 80, 95)
+                canvas.drawCircle(x, y, 8f, paint)
             }
             "trigger1" -> {
-                paint.color = Color.rgb(50, 54, 66)
-                canvas.drawRoundRect(RectF(cx - 150f, cy - 110f, cx - 80f, cy - 80f), 6f, 6f, paint)
+                paint.color = Color.rgb(55, 59, 72)
+                canvas.drawRoundRect(RectF(c.left + c.width() * 0.16f, c.top + 6f, c.left + c.width() * 0.28f, c.top + 26f), 6f, 6f, paint)
             }
             "trigger2" -> {
-                paint.color = Color.rgb(50, 54, 66)
-                canvas.drawRoundRect(RectF(cx + 80f, cy - 110f, cx + 150f, cy - 80f), 6f, 6f, paint)
+                paint.color = Color.rgb(55, 59, 72)
+                canvas.drawRoundRect(RectF(c.right - c.width() * 0.28f, c.top + 6f, c.right - c.width() * 0.16f, c.top + 26f), 6f, 6f, paint)
             }
             "top" -> {
-                paint.color = Color.rgb(55, 59, 72)
-                canvas.drawRoundRect(RectF(cx - 150f, cy - 85f, cx + 150f, cy + 85f), 14f, 14f, paint)
-                paint.color = Color.rgb(95, 99, 115)
-                canvas.drawRoundRect(RectF(cx - 140f, cy - 75f, cx + 140f, cy + 75f), 10f, 10f, stroke)
+                paint.color = Color.rgb(44, 47, 56)
+                canvas.drawRoundRect(RectF(cx - bw * 0.55f, cy - bh * 0.55f, cx + bw * 0.55f, cy + bh * 0.55f), 12f, 12f, paint)
+                paint.color = Color.rgb(90, 94, 110)
+                canvas.drawRoundRect(RectF(cx - bw * 0.55f + 8f, cy - bh * 0.55f + 8f, cx + bw * 0.55f - 8f, cy + bh * 0.55f - 8f), 10f, 10f, stroke)
             }
         }
     }
 
-    private fun drawCross(canvas: Canvas, cx: Float, cy: Float) {
-        paint.color = Color.rgb(30, 30, 35)
-        canvas.drawRoundRect(RectF(cx - 28f, cy - 28f, cx + 28f, cy + 28f), 6f, 6f, paint)
-        paint.color = Color.rgb(90, 90, 100)
-        canvas.drawRect(cx - 10f, cy - 22f, cx + 10f, cy + 22f, paint)
-        canvas.drawRect(cx - 22f, cy - 10f, cx + 22f, cy + 10f, paint)
+    private fun drawDpad(canvas: Canvas, cx: Float, cy: Float) {
+        paint.color = Color.rgb(24, 24, 30)
+        canvas.drawRoundRect(RectF(cx - 22f, cy - 22f, cx + 22f, cy + 22f), 6f, 6f, paint)
+        paint.color = Color.rgb(95, 95, 108)
+        canvas.drawRect(cx - 8f, cy - 18f, cx + 8f, cy + 18f, paint)
+        canvas.drawRect(cx - 18f, cy - 8f, cx + 18f, cy + 8f, paint)
     }
 
-    private fun drawPart(canvas: Canvas, p: DragPart) {
+    private fun drawFaceButtons(canvas: Canvas, cx: Float, cy: Float) {
+        paint.color = Color.rgb(24, 24, 30)
+        canvas.drawRoundRect(RectF(cx - 22f, cy - 22f, cx + 22f, cy + 22f), 6f, 6f, paint)
+        paint.color = Color.rgb(120, 120, 140)
+        canvas.drawCircle(cx, cy - 12f, 6f, paint)
+        canvas.drawCircle(cx, cy + 12f, 6f, paint)
+        canvas.drawCircle(cx - 12f, cy, 6f, paint)
+        canvas.drawCircle(cx + 12f, cy, 6f, paint)
+    }
+
+    private fun drawDraggable(canvas: Canvas, p: DragPart) {
         val r = RectF(p.x, p.y, p.x + p.w, p.y + p.h)
+        // подложка детали
+        paint.color = Color.rgb(45, 50, 64)
+        canvas.drawRoundRect(r, 8f, 8f, paint)
         when (p.id) {
             "back" -> {
-                paint.color = Color.rgb(50, 54, 66)
-                canvas.drawRoundRect(r, 8f, 8f, paint)
+                paint.color = Color.rgb(42, 45, 54)
+                canvas.drawRoundRect(RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 6f), 6f, 6f, paint)
+                paint.color = Color.rgb(75, 79, 94)
+                canvas.drawRoundRect(RectF(r.left + 10f, r.top + 10f, r.right - 10f, r.bottom - 10f), 4f, 4f, stroke)
             }
             "board" -> {
-                paint.color = Color.rgb(20, 90, 40)
-                canvas.drawRoundRect(r, 4f, 4f, paint)
+                paint.color = Color.rgb(22, 90, 45)
+                canvas.drawRoundRect(RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 4f, 4f, paint)
+                paint.color = Color.rgb(190, 190, 80)
+                canvas.drawRect(r.left + 12f, r.top + 12f, r.left + 30f, r.top + 30f, paint)
             }
             "battery" -> {
-                paint.color = Color.rgb(40, 40, 120)
-                canvas.drawRoundRect(r, 4f, 4f, paint)
+                paint.color = Color.rgb(36, 36, 110)
+                canvas.drawRoundRect(RectF(r.left + 4f, r.top + 6f, r.right - 4f, r.bottom - 6f), 4f, 4f, paint)
             }
             "screen" -> {
-                paint.color = Color.rgb(10, 20, 35)
-                canvas.drawRoundRect(r, 6f, 6f, paint)
+                paint.color = Color.rgb(10, 18, 30)
+                canvas.drawRoundRect(RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 6f, 6f, paint)
+                paint.color = Color.rgb(70, 100, 130)
+                canvas.drawRoundRect(RectF(r.left + 8f, r.top + 8f, r.right - 8f, r.bottom - 8f), 4f, 4f, stroke)
             }
-            "cross", "cross2" -> drawCross(canvas, r.centerX(), r.centerY())
+            "cross" -> drawDpad(canvas, r.centerX(), r.centerY())
+            "cross2" -> drawFaceButtons(canvas, r.centerX(), r.centerY())
             "stick" -> {
-                paint.color = Color.rgb(30, 30, 35)
-                canvas.drawCircle(r.centerX(), r.centerY(), r.width() / 2, paint)
+                paint.color = Color.rgb(28, 28, 34)
+                canvas.drawCircle(r.centerX(), r.centerY(), 20f, paint)
             }
             "trigger1", "trigger2" -> {
-                paint.color = Color.rgb(50, 54, 66)
-                canvas.drawRoundRect(r, 4f, 4f, paint)
+                paint.color = Color.rgb(55, 59, 72)
+                canvas.drawRoundRect(RectF(r.left + 4f, r.top + 6f, r.right - 4f, r.bottom - 6f), 6f, 6f, paint)
             }
             "top" -> {
-                paint.color = Color.rgb(55, 59, 72)
-                canvas.drawRoundRect(r, 10f, 10f, paint)
+                paint.color = Color.rgb(44, 47, 56)
+                canvas.drawRoundRect(RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 8f, 8f, paint)
+                paint.color = Color.rgb(90, 94, 110)
+                canvas.drawRoundRect(RectF(r.left + 8f, r.top + 8f, r.right - 8f, r.bottom - 8f), 6f, 6f, stroke)
             }
         }
         paint.color = Color.WHITE
-        paint.textSize = 18f
-        canvas.drawText(p.name, r.left + 4f, r.top - 4f, paint)
+        paint.textSize = 14f
+        canvas.drawText(p.name, r.left, r.top - 6f, paint)
     }
 
     private fun drawScrews(canvas: Canvas) {
         for (i in screwPoints.indices) {
             val (x, y) = screwPoints[i]
-            paint.color = if (i < screwsDone) Color.rgb(38, 38, 46) else Color.rgb(191, 191, 204)
-            canvas.drawCircle(x, y, 16f, paint)
+            paint.color = if (i < screwsDone) Color.rgb(35, 35, 42) else Color.rgb(200, 200, 215)
+            canvas.drawCircle(x, y, 14f, paint)
             if (i >= screwsDone) {
-                paint.color = Color.rgb(76, 76, 89)
-                canvas.drawLine(x - 8f, y, x + 8f, y, stroke)
-                canvas.drawLine(x, y - 8f, x, y + 8f, stroke)
+                paint.color = Color.rgb(70, 70, 85)
+                canvas.drawLine(x - 7f, y, x + 7f, y, stroke)
+                canvas.drawLine(x, y - 7f, x, y + 7f, stroke)
             }
         }
     }
@@ -349,58 +446,80 @@ class GameView(ctx: Context) : View(ctx) {
     private fun drawSolder(canvas: Canvas) {
         for (i in solderPoints.indices) {
             val (x, y) = solderPoints[i]
-            paint.color = if (i < solderDone) Color.rgb(200, 160, 60) else Color.rgb(120, 120, 130)
-            canvas.drawCircle(x, y, 10f, paint)
+            paint.color = if (i < solderDone) Color.rgb(230, 190, 70) else Color.rgb(120, 124, 138)
+            canvas.drawCircle(x, y, 9f, paint)
         }
     }
 
-    private fun drawFlash(canvas: Canvas, w: Float, h: Float) {
-        paint.color = Color.rgb(20, 90, 40)
-        canvas.drawRoundRect(RectF(w * 0.20f, h * 0.20f, w * 0.55f, h * 0.55f), 8f, 8f, paint)
-        paint.color = Color.WHITE
-        paint.textSize = h * 0.05f
-        canvas.drawText("ПРОШИТЬ ($flashCount/$flashNeed)", w * 0.22f, h * 0.65f, paint)
+    private fun drawFlash(canvas: Canvas) {
+        // сетка символов, как в мини-игре расшифровки
+        val c = caseRect
+        val cols = 4
+        val rows = 3
+        val cw = c.width() * 0.13f
+        val ch = c.height() * 0.16f
+        val startX = c.centerX() - (cols * cw) / 2
+        val startY = c.centerY() - (rows * ch) / 2
+
+        for (i in flashSymbols.indices) {
+            val row = i / cols
+            val col = i % cols
+            val x = startX + col * cw
+            val y = startY + row * ch
+            val r = RectF(x + 4f, y + 4f, x + cw - 4f, y + ch - 4f)
+            paint.color = if (i == flashTargetIndex) Color.rgb(70, 120, 200) else Color.rgb(32, 36, 48)
+            canvas.drawRoundRect(r, 6f, 6f, paint)
+            paint.color = Color.WHITE
+            paint.textSize = ch * 0.5f
+            canvas.drawText(flashSymbols[i].first.toString(), x + cw / 2 - 8f, y + ch / 2 + 6f, paint)
+        }
     }
 
     private fun drawWires(canvas: Canvas) {
-        for (i in wirePoints.indices) {
-            val (a, b) = wirePoints[i]
-            paint.color = Color.rgb(120, 120, 130)
-            canvas.drawCircle(a.first, a.second, 8f, paint)
-            canvas.drawCircle(b.first, b.second, 8f, paint)
-            if (i < wireDone) {
-                paint.color = Color.rgb(200, 60, 60)
-                canvas.drawLine(a.first, a.second, b.first, b.second, stroke)
+        for (w in wires) {
+            paint.color = w.color
+            if (w.done) {
+                canvas.drawLine(w.ax, w.ay, w.bx, w.by, stroke)
             }
+            paint.color = Color.rgb(210, 210, 220)
+            canvas.drawCircle(w.ax, w.ay, 8f, paint)
+            canvas.drawCircle(w.bx, w.by, 8f, paint)
+        }
+        // активный провод
+        if (activeWire >= 0) {
+            val w = wires[activeWire]
+            paint.color = w.color
+            canvas.drawLine(w.ax, w.ay, curX, curY, stroke)
         }
     }
 
-    private fun drawCable(canvas: Canvas, w: Float, h: Float) {
-        val ax = w * 0.30f; val ay = h * 0.35f
-        val bx = w * 0.48f; val by = h * 0.45f
-        paint.color = Color.rgb(120, 120, 130)
-        canvas.drawCircle(ax, ay, 10f, paint)
-        canvas.drawCircle(bx, by, 10f, paint)
+    private fun drawCable(canvas: Canvas) {
+        val c = caseRect
+        val ax = c.centerX() - c.width() * 0.25f
+        val ay = c.centerY() + c.height() * 0.10f
+        val bx = c.centerX() + c.width() * 0.20f
+        val by = c.centerY() - c.height() * 0.10f
+        paint.color = Color.rgb(210, 210, 220)
+        canvas.drawCircle(ax, ay, 9f, paint)
+        canvas.drawCircle(bx, by, 9f, paint)
         if (cableConnected) {
-            paint.color = Color.rgb(60, 160, 200)
+            paint.color = Color.rgb(80, 170, 220)
             canvas.drawLine(ax, ay, bx, by, stroke)
         }
     }
 
-    private fun drawLatches(canvas: Canvas, w: Float, h: Float) {
-        val pts = listOf(
-            Pair(w * 0.26f, h * 0.30f),
-            Pair(w * 0.46f, h * 0.30f)
-        )
-        for (i in 0 until latchCount) {
-            paint.color = if (i < latchesDone) Color.rgb(80, 200, 100) else Color.rgb(200, 160, 60)
-            canvas.drawCircle(pts[i].first, pts[i].second, 16f, paint)
+    private fun drawLatches(canvas: Canvas) {
+        for (i in latchPoints.indices) {
+            val (x, y) = latchPoints[i]
+            paint.color = if (i < latchesDone) Color.rgb(80, 200, 110) else Color.rgb(220, 170, 60)
+            canvas.drawCircle(x, y, 14f, paint)
         }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val x = event.x
         val y = event.y
+        curX = x; curY = y
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 if (isDragStage(stage)) {
@@ -417,7 +536,6 @@ class GameView(ctx: Context) : View(ctx) {
                 } else {
                     handleMiniDown(x, y)
                 }
-                lastX = x; lastY = y
             }
             MotionEvent.ACTION_MOVE -> {
                 if (dragIndex >= 0) {
@@ -428,7 +546,6 @@ class GameView(ctx: Context) : View(ctx) {
                 } else {
                     handleMiniMove(x, y)
                 }
-                lastX = x; lastY = y
             }
             MotionEvent.ACTION_UP -> {
                 if (dragIndex >= 0) {
@@ -436,7 +553,7 @@ class GameView(ctx: Context) : View(ctx) {
                     tryPlace(p)
                     dragIndex = -1
                 } else {
-                    handleMiniUp(x, y)
+                    handleMiniUp()
                 }
                 invalidate()
             }
@@ -450,7 +567,7 @@ class GameView(ctx: Context) : View(ctx) {
                 for (i in screwPoints.indices) {
                     if (i < screwsDone) continue
                     val (sx, sy) = screwPoints[i]
-                    if (hypot(x - sx, y - sy) < 24f) {
+                    if (hypot(x - sx, y - sy) < 26f) {
                         screwsDone++
                         if (screwsDone >= screwCount) stage = Stage.SOLDER
                         invalidate()
@@ -458,27 +575,41 @@ class GameView(ctx: Context) : View(ctx) {
                 }
             }
             Stage.FLASH -> {
-                if (x in width * 0.20f..width * 0.55f && y in height * 0.60f..height * 0.72f) {
-                    flashCount++
-                    if (flashCount >= flashNeed) stage = Stage.BATTERY_DRAG
-                    invalidate()
+                val c = caseRect
+                val cols = 4; val rows = 3
+                val cw = c.width() * 0.13f; val ch = c.height() * 0.16f
+                val startX = c.centerX() - (cols * cw) / 2
+                val startY = c.centerY() - (rows * ch) / 2
+                val col = ((x - startX) / cw).toInt()
+                val row = ((y - startY) / ch).toInt()
+                if (col in 0 until cols && row in 0 until rows) {
+                    val idx = row * cols + col
+                    if (idx == flashTargetIndex) {
+                        flashProgress++
+                        if (flashProgress >= flashNeed) {
+                            stage = Stage.BATTERY_DRAG
+                        } else {
+                            generateFlashGrid()
+                        }
+                        invalidate()
+                    }
                 }
             }
             Stage.SCREEN_CABLE -> {
-                val ax = width * 0.30f; val ay = height * 0.35f
-                if (hypot(x - ax, y - ay) < 24f) {
+                val c = caseRect
+                val ax = c.centerX() - c.width() * 0.25f
+                val ay = c.centerY() + c.height() * 0.10f
+                if (hypot(x - ax, y - ay) < 28f) {
                     cableConnected = true
                     stage = Stage.BUTTONS
                     invalidate()
                 }
             }
             Stage.TOP_COVER_LATCH -> {
-                val pts = listOf(
-                    Pair(width * 0.26f, height * 0.30f),
-                    Pair(width * 0.46f, height * 0.30f)
-                )
-                for (i in 0 until latchCount) {
-                    if (hypot(x - pts[i].first, y - pts[i].second) < 24f) {
+                for (i in latchPoints.indices) {
+                    if (i < latchesDone) continue
+                    val (lx, ly) = latchPoints[i]
+                    if (hypot(x - lx, y - ly) < 28f) {
                         latchesDone++
                         if (latchesDone >= latchCount) stage = Stage.DONE
                         invalidate()
@@ -486,11 +617,12 @@ class GameView(ctx: Context) : View(ctx) {
                 }
             }
             Stage.WIRES -> {
-                for (i in wirePoints.indices) {
-                    if (i < wireDone) continue
-                    val (a, _) = wirePoints[i]
-                    if (hypot(x - a.first, y - a.second) < 24f) {
+                for (i in wires.indices) {
+                    val w = wires[i]
+                    if (w.done) continue
+                    if (hypot(x - w.ax, y - w.ay) < 28f) {
                         activeWire = i
+                        break
                     }
                 }
             }
@@ -504,7 +636,7 @@ class GameView(ctx: Context) : View(ctx) {
                 for (i in solderPoints.indices) {
                     if (i < solderDone) continue
                     val (sx, sy) = solderPoints[i]
-                    if (hypot(x - sx, y - sy) < 24f) {
+                    if (hypot(x - sx, y - sy) < 26f) {
                         solderDone++
                         if (solderDone >= solderCount) stage = Stage.FLASH
                         invalidate()
@@ -513,40 +645,45 @@ class GameView(ctx: Context) : View(ctx) {
             }
             Stage.WIRES -> {
                 if (activeWire >= 0) {
-                    val (_, b) = wirePoints[activeWire]
-                    if (hypot(x - b.first, y - b.second) < 24f) {
+                    val w = wires[activeWire]
+                    if (hypot(x - w.bx, y - w.by) < 28f) {
+                        w.done = true
                         wireDone++
                         activeWire = -1
-                        if (wireDone >= wireCount) stage = Stage.SCREEN_DRAG
+                        if (wireDone >= wireCount) {
+                            stage = Stage.SCREEN_DRAG
+                        }
                         invalidate()
                     }
                 }
             }
             else -> {}
         }
+        if (activeWire >= 0) invalidate()
     }
 
-    private fun handleMiniUp(x: Float, y: Float) {
+    private fun handleMiniUp() {
         activeWire = -1
+        invalidate()
     }
 
     private fun tryPlace(p: DragPart) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val target = RectF(w * 0.12f, h * 0.20f, w * 0.60f, h * 0.58f)
-        if (p.x + p.w / 2 in target.left..target.right && p.y + p.h / 2 in target.top..target.bottom) {
-            val ids = currentDragIds(stage)
+        val c = caseRect
+        val px = p.x + p.w / 2
+        val py = p.y + p.h / 2
+        if (px in c.left..c.right && py in c.top..c.bottom) {
             p.placed = true
+            val ids = currentDragIds(stage)
             val remaining = parts.filter { it.id in ids && !it.placed }
             if (remaining.isEmpty()) {
-                when (stage) {
-                    Stage.BACK_COVER_DRAG -> stage = Stage.BOARD_DRAG
-                    Stage.BOARD_DRAG -> stage = Stage.BOARD_SCREW
-                    Stage.BATTERY_DRAG -> stage = Stage.WIRES
-                    Stage.SCREEN_DRAG -> stage = Stage.SCREEN_CABLE
-                    Stage.BUTTONS -> stage = Stage.TOP_COVER_DRAG
-                    Stage.TOP_COVER_DRAG -> stage = Stage.TOP_COVER_LATCH
-                    else -> {}
+                stage = when (stage) {
+                    Stage.BACK_COVER_DRAG -> Stage.BOARD_DRAG
+                    Stage.BOARD_DRAG -> Stage.BOARD_SCREW
+                    Stage.BATTERY_DRAG -> Stage.WIRES
+                    Stage.SCREEN_DRAG -> Stage.SCREEN_CABLE
+                    Stage.BUTTONS -> Stage.TOP_COVER_DRAG
+                    Stage.TOP_COVER_DRAG -> Stage.TOP_COVER_LATCH
+                    else -> stage
                 }
             }
         }
