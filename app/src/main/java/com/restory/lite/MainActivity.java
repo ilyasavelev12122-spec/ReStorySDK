@@ -71,6 +71,7 @@ class GameView extends View {
     private float dragDx, dragDy;
     private boolean dragging = false;
 
+    private final boolean[] screwDone = new boolean[4];
     private int screwsDone = 0;
     private final int screwCount = 4;
     private int wireDone = 0;
@@ -95,8 +96,6 @@ class GameView extends View {
     private float time = 0f;
     private ValueAnimator pulseAnim;
 
-    private boolean lidOpen = true;
-    private float lidAnim = 1f;
     private int homePage = 0;
     private float swipeDx = 0f;
     private float swipeStartX = 0f;
@@ -116,7 +115,8 @@ class GameView extends View {
         parts.add(new DragPart("board", "ПЛАТА", 110f, 48f));
         parts.add(new DragPart("battery", "БАТАРЕЯ", 76f, 32f));
         parts.add(new DragPart("bottomScreen", "НИЖНИЙ ЭКРАН", 92f, 42f));
-        parts.add(new DragPart("speaker", "ДИНАМИКИ", 76f, 32f));
+        parts.add(new DragPart("speakerL", "ДИНАМИК ЛЕВЫЙ", 76f, 32f));
+        parts.add(new DragPart("speakerR", "ДИНАМИК ПРАВЫЙ", 76f, 32f));
         parts.add(new DragPart("padLeft", "ПАНЕЛЬ D-PAD", 50f, 44f));
         parts.add(new DragPart("padRight", "ПАНЕЛЬ ABXY", 50f, 44f));
         parts.add(new DragPart("btnDpad", "D-PAD", 40f, 40f));
@@ -143,7 +143,11 @@ class GameView extends View {
         else if (s == ST_BOARD) r.add("board");
         else if (s == ST_BATTERY) r.add("battery");
         else if (s == ST_BOTTOM_SCREEN) r.add("bottomScreen");
-        else if (s == ST_SPEAKERS) r.add("speaker");
+        else if (s == ST_SPEAKERS) {
+            // Сначала левый, потом правый
+            if (!getPart("speakerL").placed) r.add("speakerL");
+            else r.add("speakerR");
+        }
         else if (s == ST_PADS) { r.add("padLeft"); r.add("padRight"); }
         else if (s == ST_BUTTONS) {
             r.add("btnDpad"); r.add("btnABXY"); r.add("btnL");
@@ -155,20 +159,26 @@ class GameView extends View {
     private String hintText() {
         if (stage == ST_BOTTOM) return "1. Нижняя часть корпуса";
         if (stage == ST_HINGE) return "2. Шарнир по центру";
-        if (stage == ST_TOP) return "3. Верхняя часть (с углублением под экран)";
+        if (stage == ST_TOP) return "3. Верхняя часть";
         if (stage == ST_TOP_SCREEN) return "4. Верхний экран + шлейф";
         if (stage == ST_BOARD) return "5. Установи плату в углубление";
-        if (stage == ST_SCREW) return "6. Закрути винты на плате (" + screwsDone + "/" + screwCount + ")";
+        if (stage == ST_SCREW) return "6. Закрути винты на плате (" + screwsDone + "/" + screwCount + ") — в любом порядке";
         if (stage == ST_BATTERY) return "7. Поставь батарею в левое углубление";
         if (stage == ST_WIRES) return "8. Проведи красный и синий провода (" + wireDone + "/" + wireCount + ")";
         if (stage == ST_BOTTOM_SCREEN) return "9. Установи нижний экран";
-        if (stage == ST_SPEAKERS) return "10. Установи динамики в боковые углубления";
+        if (stage == ST_SPEAKERS) {
+            return getPart("speakerL").placed
+                    ? "10. Установи ДИНАМИК ПРАВЫЙ"
+                    : "10. Установи ДИНАМИК ЛЕВЫЙ";
+        }
         if (stage == ST_PADS) return "11. Поставь панели кнопок";
         if (stage == ST_BUTTONS) return "12. Установи кнопки";
         if (stage == ST_STYLUS) return "13. Положи стилус";
         if (stage == ST_FLASH) return "14. Прошивка (" + flashProgress + "/" + flashNeed + ")";
         if (stage == ST_DONE) return "Готово! Нажми ВКЛЮЧИТЬ";
-        if (stage == ST_POWERED) return "Рабочий стол: тап по шарниру — крышка, свайп — листать, POWER — выкл";
+        if (stage == ST_POWERED) return powered
+                ? "Рабочий стол: свайп — листать, POWER — выключить"
+                : "Консоль выключена. POWER — включить";
         return "";
     }
 
@@ -229,8 +239,10 @@ class GameView extends View {
         setTarget("board", bx, by, bx + bw, by + bh);
         setTarget("battery", batX, batY, batX + batW, batY + batH);
         setTarget("bottomScreen", scrX, scrY, scrX + scrW, scrY + scrH);
-        setTarget("speaker", c.left + c.width()*0.06f, lowTop + lowH*0.30f,
+        setTarget("speakerL", c.left + c.width()*0.04f, lowTop + lowH*0.30f,
                 c.left + c.width()*0.24f, lowTop + lowH*0.62f);
+        setTarget("speakerR", c.right - c.width()*0.24f, lowTop + lowH*0.30f,
+                c.right - c.width()*0.04f, lowTop + lowH*0.62f);
         setTarget("padLeft", c.left + c.width()*0.04f, lowTop + lowH*0.16f,
                 c.left + c.width()*0.24f, c.bottom - lowH*0.16f);
         setTarget("padRight", c.right - c.width()*0.24f, lowTop + lowH*0.16f,
@@ -314,13 +326,12 @@ class GameView extends View {
     }
 
     private void drawDetailedBackground(Canvas canvas, float w, float h) {
-        // === СТЕНА ===
+        // Стена
         paint.setShader(new LinearGradient(0, 0, 0, h * 0.68f,
                 Color.rgb(168, 174, 184), Color.rgb(122, 128, 140), Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, w, h * 0.68f, paint);
         paint.setShader(null);
 
-        // Обои — вертикальные полосы
         paint.setColor(Color.argb(18, 255, 255, 255));
         for (float sx = 0; sx < w; sx += w * 0.09f) {
             canvas.drawRect(sx, 0, sx + 2f, h * 0.68f, paint);
@@ -333,26 +344,25 @@ class GameView extends View {
         paint.setColor(Color.argb(70, 0, 0, 0));
         canvas.drawRect(0, h * 0.672f, w, h * 0.68f, paint);
 
-        // === СТОЛ ===
+        // Стол
         paint.setShader(new LinearGradient(0, h * 0.68f, 0, h,
                 Color.rgb(176, 130, 90), Color.rgb(112, 76, 48), Shader.TileMode.CLAMP));
         canvas.drawRect(tableRect, paint);
         paint.setShader(null);
 
-        // Передняя кромка стола
+        // Передняя кромка
         paint.setShader(new LinearGradient(0, h * 0.68f, 0, h * 0.71f,
                 Color.rgb(200, 152, 108), Color.rgb(140, 100, 66), Shader.TileMode.CLAMP));
         canvas.drawRect(0, h * 0.68f, w, h * 0.71f, paint);
         paint.setShader(null);
 
-        // Древесные прожилки
+        // Прожилки
         paint.setColor(Color.argb(35, 60, 38, 20));
         for (int i = 0; i < 14; i++) {
             float y = h * 0.72f + i * (h * 0.02f);
             float off = (i % 3) * w * 0.07f;
             canvas.drawLine(off, y, w * 0.72f, y + 2f, stroke);
         }
-        // Тени на столе
         paint.setColor(Color.argb(55, 0, 0, 0));
         canvas.drawRect(0, h * 0.71f, w * 0.72f, h * 0.72f, paint);
 
@@ -414,7 +424,8 @@ class GameView extends View {
         drawPartIfPlaced(canvas, "battery");
         if (stage >= ST_WIRES && stage < ST_BOTTOM_SCREEN) drawWires(canvas);
         drawPartIfPlaced(canvas, "bottomScreen");
-        drawPartIfPlaced(canvas, "speaker");
+        drawPartIfPlaced(canvas, "speakerL");
+        drawPartIfPlaced(canvas, "speakerR");
         drawPartIfPlaced(canvas, "padLeft");
         drawPartIfPlaced(canvas, "padRight");
         drawPartIfPlaced(canvas, "btnDpad");
@@ -490,30 +501,18 @@ class GameView extends View {
         RectF c = caseRect;
         float lowTop = c.top + c.height() * 0.52f;
         float lowH = c.bottom - lowTop;
-        float low = lidAnim; // 1 = открыта, 0 = закрыта
 
-        // Нижняя часть
-        RectF lowRect = new RectF(c.left, lowTop, c.right, c.bottom);
+        // Верхняя часть (всегда открыта)
+        RectF top = new RectF(c.left + c.width()*0.04f, c.top, c.right - c.width()*0.04f, c.top + c.height()*0.47f);
         shadow.setColor(Color.argb(120, 0, 0, 0));
-        canvas.drawRoundRect(new RectF(lowRect.left + 6f, lowRect.top + 10f, lowRect.right + 6f, lowRect.bottom + 10f), 16f, 16f, shadow);
-        paint.setShader(new LinearGradient(lowRect.left, lowRect.top, lowRect.right, lowRect.bottom,
-                Color.rgb(255, 255, 255), Color.rgb(228, 231, 238), Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(lowRect, 16f, 16f, paint);
+        canvas.drawRoundRect(new RectF(top.left + 6f, top.top + 8f, top.right + 6f, top.bottom + 8f), 16f, 16f, shadow);
+        paint.setShader(new LinearGradient(top.left, top.top, top.right, top.bottom,
+                Color.rgb(255, 255, 255), Color.rgb(232, 235, 242), Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(top, 16f, 16f, paint);
         paint.setShader(null);
-        paint.setColor(Color.rgb(180, 185, 195));
-        canvas.drawRoundRect(lowRect, 16f, 16f, stroke);
-
-        // LED
-        paint.setColor(powered ? Color.rgb(80, 230, 120) : Color.rgb(70, 74, 80));
-        canvas.drawCircle(lowRect.right - 16f, lowRect.top + 14f, 4f, paint);
-        if (powered) {
-            paint.setColor(Color.argb(90, 80, 230, 120));
-            canvas.drawCircle(lowRect.right - 16f, lowRect.top + 14f, 9f + 3f * time, paint);
-        }
-
-        drawSpeakersAndPadsPlaced(canvas, c, lowTop);
-        drawBottomScreenLive(canvas, c, lowTop);
-        drawPowerButton(canvas, powerBtnRect, powered);
+        paint.setColor(Color.rgb(185, 190, 200));
+        canvas.drawRoundRect(top, 16f, 16f, stroke);
+        drawTopScreenLive(canvas, top);
 
         // Шарнир
         float midY = c.top + c.height() * 0.50f;
@@ -523,31 +522,28 @@ class GameView extends View {
                 c.centerX() + c.width()*0.24f, midY + 6f), 6f, 6f, paint);
         paint.setShader(null);
 
-        // === СЭНДВИЧ: верхняя часть ложится точно на нижнюю ===
-        float fullTopH = c.height() * 0.47f;
-        float restTop = lowTop + 6f; // куда ложится при закрытии (на верх нижней части)
-        float openTopY = c.top;      // верхнее положение
-        float openBottomY = c.top + fullTopH;
-
-        // интерполяция положения и высоты
-        float topBottomY = openBottomY + (restTop - openBottomY) * (1f - low);
-        float topTopY = openTopY + (restTop - openTopY) * (1f - low) + (openTopY - openTopY);
-        // при закрытии высота сжимается до толщины корпуса
-        float foldedH = c.height() * 0.09f;
-        float topH = fullTopH + (foldedH - fullTopH) * (1f - low);
-        topTopY = topBottomY - topH;
-
-        RectF top = new RectF(c.left + c.width()*0.04f, topTopY, c.right - c.width()*0.04f, topBottomY);
+        // Нижняя часть
+        RectF low = new RectF(c.left, lowTop, c.right, c.bottom);
         shadow.setColor(Color.argb(120, 0, 0, 0));
-        canvas.drawRoundRect(new RectF(top.left + 6f, top.top + 8f, top.right + 6f, top.bottom + 8f), 16f, 16f, shadow);
-        paint.setShader(new LinearGradient(top.left, top.top, top.right, top.bottom,
-                Color.rgb(255, 255, 255), Color.rgb(232, 235, 242), Shader.TileMode.CLAMP));
-        canvas.drawRoundRect(top, 16f, 16f, paint);
+        canvas.drawRoundRect(new RectF(low.left + 6f, low.top + 10f, low.right + 6f, low.bottom + 10f), 16f, 16f, shadow);
+        paint.setShader(new LinearGradient(low.left, low.top, low.right, low.bottom,
+                Color.rgb(255, 255, 255), Color.rgb(228, 231, 238), Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(low, 16f, 16f, paint);
         paint.setShader(null);
-        paint.setColor(Color.rgb(185, 190, 200));
-        canvas.drawRoundRect(top, 16f, 16f, stroke);
+        paint.setColor(Color.rgb(180, 185, 195));
+        canvas.drawRoundRect(low, 16f, 16f, stroke);
 
-        if (low > 0.4f) drawTopScreenLive(canvas, top);
+        // LED
+        paint.setColor(powered ? Color.rgb(80, 230, 120) : Color.rgb(70, 74, 80));
+        canvas.drawCircle(low.right - 16f, low.top + 14f, 4f, paint);
+        if (powered) {
+            paint.setColor(Color.argb(90, 80, 230, 120));
+            canvas.drawCircle(low.right - 16f, low.top + 14f, 9f + 3f * time, paint);
+        }
+
+        drawSpeakersAndPadsPlaced(canvas, c, lowTop);
+        drawBottomScreenLive(canvas, c, lowTop);
+        drawPowerButton(canvas, powerBtnRect, powered);
 
         paint.setColor(Color.argb(70, 120, 180, 255));
         canvas.drawRoundRect(new RectF(10f, h * 0.90f, w * 0.70f, h * 0.97f), 8f, 8f, paint);
@@ -694,10 +690,10 @@ class GameView extends View {
             paint.setColor(Color.rgb(180, 185, 195));
             canvas.drawRoundRect(low, 16f, 16f, stroke);
 
-            // Углубления нижней части
             boolean boardPlaced = getPart("board").placed;
             boolean batPlaced = getPart("battery").placed;
-            boolean spkPlaced = getPart("speaker").placed;
+            boolean spkLPlaced = getPart("speakerL").placed;
+            boolean spkRPlaced = getPart("speakerR").placed;
 
             float bw = r.width() * 0.38f, bh = lowH * 0.42f;
             float bx = r.centerX() - bw / 2f, by = low.top + lowH * 0.16f;
@@ -707,11 +703,9 @@ class GameView extends View {
             float batX = r.left + r.width() * 0.06f, batY = low.top + lowH * 0.28f;
             if (!batPlaced) drawRecess(canvas, new RectF(batX - 3f, batY - 3f, batX + batW + 3f, batY + batH + 3f), 5f);
 
-            if (!spkPlaced) {
-                float spkCy = low.top + lowH * 0.44f;
-                drawCircularRecess(canvas, r.left + r.width()*0.12f, spkCy, 15f);
-                drawCircularRecess(canvas, r.right - r.width()*0.12f, spkCy, 15f);
-            }
+            float spkCy = low.top + lowH * 0.44f;
+            if (!spkLPlaced) drawCircularRecess(canvas, r.left + r.width()*0.12f, spkCy, 15f);
+            if (!spkRPlaced) drawCircularRecess(canvas, r.right - r.width()*0.12f, spkCy, 15f);
 
             paint.setColor(Color.rgb(120, 125, 135));
             paint.setTextSize(r.height() * 0.032f);
@@ -741,11 +735,11 @@ class GameView extends View {
             paint.setColor(Color.rgb(185, 190, 200));
             canvas.drawRoundRect(top, 16f, 16f, stroke);
 
-            // === УГЛУБЛЕНИЕ ПОД ВЕРХНИЙ ЭКРАН ===
+            // Вырез ровно под размер будущего верхнего экрана (не больше)
             if (!getPart("topScreen").placed) {
                 RectF recess = new RectF(
-                        r.left + r.width()*0.10f, r.top + r.height()*0.04f,
-                        r.right - r.width()*0.10f, r.top + r.height()*0.42f);
+                        r.left + r.width()*0.14f, r.top + r.height()*0.08f,
+                        r.right - r.width()*0.14f, r.top + r.height()*0.42f);
                 drawRecess(canvas, recess, 6f);
             }
         }
@@ -825,8 +819,9 @@ class GameView extends View {
             paint.setShader(null);
             paint.setColor(Color.rgb(220, 220, 230));
             canvas.drawRect(batX + batW, batY + batH*0.35f, batX + batW + 5f, batY + batH*0.65f, paint);
-        } else if (p.id.equals("speaker")) {
+        } else if (p.id.equals("speakerL")) {
             drawSpeaker(canvas, c.left + c.width()*0.12f, lowTop + lowH*0.44f);
+        } else if (p.id.equals("speakerR")) {
             drawSpeaker(canvas, c.right - c.width()*0.12f, lowTop + lowH*0.44f);
         } else if (p.id.equals("padLeft")) {
             RectF leftPad = new RectF(c.left + c.width()*0.04f, lowTop + lowH*0.16f,
@@ -990,7 +985,7 @@ class GameView extends View {
         } else if (p.id.equals("battery")) {
             paint.setColor(Color.rgb(42, 42, 125));
             canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 5f, r.right - 4f, r.bottom - 5f), 4f, 4f, paint);
-        } else if (p.id.equals("speaker")) {
+        } else if (p.id.equals("speakerL") || p.id.equals("speakerR")) {
             paint.setColor(Color.rgb(220, 224, 230));
             canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 6f, 6f, paint);
             paint.setColor(Color.rgb(40, 44, 50));
@@ -1018,9 +1013,10 @@ class GameView extends View {
     private void drawScrews(Canvas canvas) {
         for (int i = 0; i < screwPoints.size(); i++) {
             float x = screwPoints.get(i)[0], y = screwPoints.get(i)[1];
-            paint.setColor(i < screwsDone ? Color.rgb(50, 52, 60) : Color.rgb(235, 235, 245));
+            boolean done = i < screwDone.length && screwDone[i];
+            paint.setColor(done ? Color.rgb(50, 52, 60) : Color.rgb(235, 235, 245));
             canvas.drawCircle(x, y, 10f, paint);
-            if (i >= screwsDone) {
+            if (!done) {
                 paint.setColor(Color.rgb(90, 90, 105));
                 canvas.drawLine(x - 5f, y, x + 5f, y, stroke);
                 canvas.drawLine(x, y - 5f, x, y + 5f, stroke);
@@ -1131,17 +1127,7 @@ class GameView extends View {
             if (action == MotionEvent.ACTION_DOWN) {
                 if (powerBtnRect.contains(x, y)) {
                     powered = !powered;
-                    if (!powered) {
-                        lidOpen = true;
-                        lidAnim = 1f;
-                    }
                     invalidate();
-                    return true;
-                }
-                float midY = caseRect.top + caseRect.height() * 0.50f;
-                if (Math.abs(y - midY) < 40f && x >= caseRect.left && x <= caseRect.right) {
-                    lidOpen = !lidOpen;
-                    animateLid();
                     return true;
                 }
                 swipeStartX = x;
@@ -1166,8 +1152,6 @@ class GameView extends View {
                 if (btn.contains(x, y)) {
                     stage = ST_POWERED;
                     powered = true;
-                    lidOpen = true;
-                    lidAnim = 1f;
                     invalidate();
                 }
                 return true;
@@ -1186,9 +1170,12 @@ class GameView extends View {
                     }
                 }
             } else if (stage == ST_SCREW) {
+                // Винты в ЛЮБОМ порядке
                 for (int i = 0; i < screwPoints.size(); i++) {
+                    if (screwDone[i]) continue;
                     float sx = screwPoints.get(i)[0], sy = screwPoints.get(i)[1];
-                    if (Math.hypot(x - sx, y - sy) < 18f && i == screwsDone) {
+                    if (Math.hypot(x - sx, y - sy) < 18f) {
+                        screwDone[i] = true;
                         screwsDone++;
                         if (screwsDone >= screwCount) {
                             stage = ST_BATTERY;
@@ -1259,18 +1246,6 @@ class GameView extends View {
         return true;
     }
 
-    private void animateLid() {
-        float from = lidAnim;
-        float to = lidOpen ? 1f : 0f;
-        ValueAnimator anim = ValueAnimator.ofFloat(from, to);
-        anim.setDuration(280);
-        anim.addUpdateListener(a -> {
-            lidAnim = (float) a.getAnimatedValue();
-            invalidate();
-        });
-        anim.start();
-    }
-
     private void tryPlace(DragPart p) {
         float px = p.x + p.w / 2f, py = p.y + p.h / 2f;
         RectF t = p.target;
@@ -1294,7 +1269,9 @@ class GameView extends View {
                 else if (stage == ST_BOARD) stage = ST_SCREW;
                 else if (stage == ST_BATTERY) stage = ST_WIRES;
                 else if (stage == ST_BOTTOM_SCREEN) stage = ST_SPEAKERS;
-                else if (stage == ST_SPEAKERS) stage = ST_PADS;
+                else if (stage == ST_SPEAKERS) {
+                    if (getPart("speakerL").placed && getPart("speakerR").placed) stage = ST_PADS;
+                }
                 else if (stage == ST_PADS) stage = ST_BUTTONS;
                 else if (stage == ST_BUTTONS) stage = ST_STYLUS;
                 else if (stage == ST_STYLUS) stage = ST_FLASH;
