@@ -35,21 +35,19 @@ class GameView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private Shader bgWallShader, bgTableShader, panelShader, playShader, btnGreenShader, btnBlueShader, monitorShader;
+    private Shader bgWallShader, bgTableShader, panelShader, playShader, btnGreenShader, btnBlueShader, btnRedShader, monitorShader;
 
     private boolean inMenu = true;
     private final RectF playBtn = new RectF();
     private final RectF soundBtn = new RectF();
     private final RectF homeBtn = new RectF();
 
-    // Аудио
     private boolean soundOn = true;
     private AudioTrack musicTrack;
     private volatile boolean musicPlaying = false;
     private Thread musicThread;
     private final Random audioRnd = new Random();
 
-    // Этапы
     private static final int ST_DESK = 0;
     private static final int ST_TEARDOWN = 1;
     private static final int ST_BUILD = 2;
@@ -60,7 +58,6 @@ class GameView extends View {
     private static final int ST_CLOSED = 7;
     private static final int ST_SOLD = 8;
 
-    // Подэтапы сборки
     private static final int B_BOTTOM = 0;
     private static final int B_HINGE = 1;
     private static final int B_TOP = 2;
@@ -95,7 +92,7 @@ class GameView extends View {
     static class TeardownPart {
         String id, name;
         boolean good;
-        float x, y;
+        float x, y, w, h;
         boolean removed = false;
     }
 
@@ -128,6 +125,7 @@ class GameView extends View {
     private final RectF powerBtnRect = new RectF();
     private final RectF packBtnRect = new RectF();
     private final RectF trashRect = new RectF();
+    private final RectF inventoryRect = new RectF();
     private final RectF buyConsoleBtn = new RectF();
     private final RectF buyPartsBtn = new RectF();
     private final RectF closeMarketRect = new RectF();
@@ -150,7 +148,6 @@ class GameView extends View {
     private float boxLidAnim = 1f;
     private float moneyAnim = 0f;
 
-    // Маркет
     private final List<Listing> listings = new ArrayList<>();
     private int selectedListing = -1;
     private int balance = 100;
@@ -159,11 +156,11 @@ class GameView extends View {
     private String marketTab = "CONSOLES";
     private int selectedPartIndex = -1;
 
-    // Разбор
     private final List<TeardownPart> teardownParts = new ArrayList<>();
     private int teardownIndex = 0;
+    private int dragTeardownIndex = -1;
+    private float dragTdDx, dragTdDy;
 
-    // Искры
     private static class Spark {
         float x, y, vx, vy, life, maxLife;
         Spark(float x, float y, float vx, float vy, float life) {
@@ -416,8 +413,10 @@ class GameView extends View {
             tp.id = dp.id;
             tp.name = dp.name;
             tp.good = l.partGood[i];
-            tp.x = caseRect.centerX();
-            tp.y = caseRect.top + caseRect.height() * 0.25f + i * 10f;
+            tp.w = dp.w;
+            tp.h = dp.h;
+            tp.x = dp.target.left;
+            tp.y = dp.target.top;
             teardownParts.add(tp);
         }
         stage = ST_TEARDOWN;
@@ -452,7 +451,7 @@ class GameView extends View {
 
     private String hintText() {
         if (stage == ST_DESK) return "BuyBay: купи консоль или детали";
-        if (stage == ST_TEARDOWN) return "Разбор: рабочие — в инвентарь, битые — в мусор";
+        if (stage == ST_TEARDOWN) return "Разбор: перетащи рабочую деталь в ИНВЕНТАРЬ, битую в МУСОР";
         if (stage == ST_BUILD) {
             if (buildStage == B_BOTTOM) return "1. Нижняя часть";
             if (buildStage == B_HINGE) return "2. Шарнир";
@@ -512,6 +511,8 @@ class GameView extends View {
                 Color.rgb(70, 200, 120), Color.rgb(40, 150, 90), Shader.TileMode.CLAMP);
         btnBlueShader = new LinearGradient(0, h * 0.58f, 0, h * 0.66f,
                 Color.rgb(70, 140, 230), Color.rgb(40, 90, 180), Shader.TileMode.CLAMP);
+        btnRedShader = new LinearGradient(0, h * 0.58f, 0, h * 0.66f,
+                Color.rgb(230, 90, 90), Color.rgb(160, 50, 50), Shader.TileMode.CLAMP);
         monitorShader = new LinearGradient(0, h * 0.10f, 0, h * 0.56f,
                 Color.rgb(35, 40, 52), Color.rgb(20, 24, 32), Shader.TileMode.CLAMP);
 
@@ -591,7 +592,9 @@ class GameView extends View {
                 boxRect.centerX() + 25f, boxRect.top + 65f);
         setTarget("stylus", boxRect.right - boxRect.width()*0.36f, boxRect.bottom - 40f,
                 boxRect.right - 8f, boxRect.bottom - 8f);
-        trashRect.set(c.left + 10f, c.bottom - 80f, c.left + 70f, c.bottom - 20f);
+
+        trashRect.set(c.left + 10f, c.bottom - 90f, c.left + 80f, c.bottom - 20f);
+        inventoryRect.set(w * 0.74f, h * 0.14f, w * 0.96f, h * 0.95f);
     }
 
     private void setTarget(String id, float l, float t, float r, float b) {
@@ -737,7 +740,8 @@ class GameView extends View {
         paint.setShader(null);
         paint.setColor(Color.WHITE);
         paint.setTextSize(getHeight() * 0.032f);
-        canvas.drawText("ДОМОЙ", homeBtn.left + 10f, homeBtn.centerY() + 8f, paint);
+        String label = (stage == ST_DESK) ? "ДОМОЙ" : "К СБОРКЕ";
+        canvas.drawText(label, homeBtn.left + 8f, homeBtn.centerY() + 8f, paint);
     }
 
     // ================= ОТРИСОВКА =================
@@ -948,7 +952,7 @@ class GameView extends View {
         }
     }
 
-    // ================= РАЗБОР =================
+    // ================= РАЗБОР (как сборка наоборот) =================
     private void drawTeardown(Canvas canvas, float w, float h) {
         drawConsoleBase(canvas, caseRect);
         drawPartIfPlaced(canvas, "topScreen");
@@ -966,28 +970,49 @@ class GameView extends View {
         drawPartIfPlaced(canvas, "btnSel");
         drawPartIfPlaced(canvas, "btnStart");
 
+        // Панель инвентаря справа
+        paint.setShader(panelShader);
+        canvas.drawRect(panelRect, paint);
+        paint.setShader(null);
+        paint.setColor(Color.WHITE);
+        paint.setTextSize(h * 0.052f);
+        canvas.drawText("ИНВЕНТАРЬ", panelRect.left + 16f, panelRect.top + h * 0.075f, paint);
+
+        // Мусорка слева внизу
         paint.setColor(Color.rgb(70, 74, 84));
         canvas.drawRoundRect(trashRect, 8f, 8f, paint);
         paint.setColor(Color.rgb(120, 126, 140));
         canvas.drawRoundRect(trashRect, 8f, 8f, stroke);
         paint.setColor(Color.rgb(200, 80, 80));
         paint.setTextSize(h * 0.03f);
-        canvas.drawText("🗑", trashRect.centerX() - 10f, trashRect.centerY() + 8f, paint);
+        canvas.drawText("МУСОР", trashRect.left + 8f, trashRect.centerY() + 8f, paint);
 
-        for (TeardownPart tp : teardownParts) {
+        // Детали на разборе
+        for (int i = 0; i < teardownParts.size(); i++) {
+            TeardownPart tp = teardownParts.get(i);
             if (tp.removed) continue;
-            paint.setColor(tp.good ? Color.rgb(80, 200, 120) : Color.rgb(220, 80, 80));
-            canvas.drawRoundRect(new RectF(tp.x - 20f, tp.y - 10f, tp.x + 20f, tp.y + 10f), 4f, 4f, paint);
+            RectF r = new RectF(tp.x, tp.y, tp.x + tp.w, tp.y + tp.h);
+            shadow.setColor(Color.argb(100, 0, 0, 0));
+            canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 6f, r.right + 4f, r.bottom + 6f), 8f, 8f, shadow);
+            paint.setColor(tp.good ? Color.rgb(60, 160, 90) : Color.rgb(180, 60, 60));
+            canvas.drawRoundRect(r, 8f, 8f, paint);
             paint.setColor(Color.WHITE);
-            paint.setTextSize(h * 0.02f);
-            canvas.drawText(tp.name, tp.x - 18f, tp.y - 12f, paint);
+            paint.setTextSize(11f);
+            canvas.drawText(tp.name, r.left, r.top - 5f, paint);
+        }
+
+        // Зоны при перетаскивании
+        if (dragTeardownIndex >= 0) {
+            paint.setColor(Color.argb((int)(60 + 60 * time), 120, 220, 255));
+            canvas.drawRoundRect(inventoryRect, 8f, 8f, paint);
+            canvas.drawRoundRect(trashRect, 8f, 8f, paint);
         }
 
         paint.setColor(Color.argb(70, 120, 180, 255));
         canvas.drawRoundRect(new RectF(10f, h * 0.12f, w * 0.70f, h * 0.18f), 8f, 8f, paint);
         paint.setColor(Color.rgb(235, 240, 250));
         paint.setTextSize(h * 0.030f);
-        canvas.drawText("Разбор: тапни деталь — хорошая в инвентарь, плохая в мусор", 22f, h * 0.16f, paint);
+        canvas.drawText(hintText(), 22f, h * 0.16f, paint);
     }
 
     // ================= РАБОЧИЙ СТОЛ / СБОРКА =================
@@ -1645,10 +1670,14 @@ class GameView extends View {
         }
 
         if (!inMenu && homeBtn.contains(x, y) && action == MotionEvent.ACTION_UP) {
-            // Возврат в компьютер / BuyBay в любой момент
-            stage = ST_DESK;
-            marketOpen = false;
             playClick();
+            if (stage == ST_DESK) {
+                stage = ST_BUILD;
+                layoutParts();
+            } else {
+                stage = ST_DESK;
+                marketOpen = false;
+            }
             invalidate();
             return true;
         }
@@ -1660,7 +1689,6 @@ class GameView extends View {
             return true;
         }
 
-        // ===== КОМПЬЮТЕР / BUYBAY =====
         if (stage == ST_DESK) {
             if (action == MotionEvent.ACTION_UP) {
                 if (buyConsoleBtn.contains(x, y)) {
@@ -1728,33 +1756,50 @@ class GameView extends View {
 
         // ===== РАЗБОР =====
         if (stage == ST_TEARDOWN) {
-            if (action == MotionEvent.ACTION_UP) {
-                for (int i = 0; i < teardownParts.size(); i++) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                for (int i = teardownParts.size() - 1; i >= 0; i--) {
                     TeardownPart tp = teardownParts.get(i);
                     if (tp.removed) continue;
-                    if (Math.hypot(x - tp.x, y - tp.y) < 40f) {
-                        tp.removed = true;
-                        if (tp.good) {
-                            inventory.add(tp.id);
-                            playSilk();
-                        } else {
-                            playTrash();
-                        }
-                        teardownIndex++;
-                        if (teardownIndex >= teardownParts.size()) {
-                            stage = ST_BUILD;
-                            buildStage = B_BOTTOM;
-                            layoutParts();
-                        }
-                        invalidate();
-                        return true;
+                    RectF r = new RectF(tp.x, tp.y, tp.x + tp.w, tp.y + tp.h);
+                    if (r.contains(x, y)) {
+                        dragTeardownIndex = i;
+                        dragTdDx = x - tp.x;
+                        dragTdDy = y - tp.y;
+                        break;
                     }
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (dragTeardownIndex >= 0) {
+                    TeardownPart tp = teardownParts.get(dragTeardownIndex);
+                    tp.x = x - dragTdDx;
+                    tp.y = y - dragTdDy;
+                    invalidate();
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                if (dragTeardownIndex >= 0) {
+                    TeardownPart tp = teardownParts.get(dragTeardownIndex);
+                    if (inventoryRect.contains(x, y) && tp.good) {
+                        tp.removed = true;
+                        inventory.add(tp.id);
+                        playSilk();
+                        teardownIndex++;
+                    } else if (trashRect.contains(x, y) && !tp.good) {
+                        tp.removed = true;
+                        playTrash();
+                        teardownIndex++;
+                    }
+                    if (teardownIndex >= teardownParts.size()) {
+                        stage = ST_BUILD;
+                        buildStage = B_BOTTOM;
+                        layoutParts();
+                    }
+                    dragTeardownIndex = -1;
+                    invalidate();
                 }
             }
             return true;
         }
 
-        // ===== ПРОДАЖА =====
         if (stage == ST_SOLD) {
             if (action == MotionEvent.ACTION_UP) {
                 stage = ST_DESK;
@@ -1839,7 +1884,6 @@ class GameView extends View {
             return true;
         }
 
-        // ===== СБОРКА / ПРОШИВКА =====
         if (action == MotionEvent.ACTION_DOWN) {
             if (stage == ST_DONE) {
                 RectF btn = new RectF(getWidth() * 0.20f, getHeight() * 0.80f,
