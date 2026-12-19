@@ -8,9 +8,11 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
@@ -32,12 +34,18 @@ class GameView extends View {
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shadow = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private Shader bgWallShader, bgTableShader, panelShader, playShader, btnGreenShader, boxShader;
-    private Shader screenShader;
-    private float cachedW = 0, cachedH = 0;
+    private Shader bgWallShader, bgTableShader, panelShader, playShader, btnGreenShader;
+    private float cachedW, cachedH;
 
     private boolean inMenu = true;
     private final RectF playBtn = new RectF();
+    private final RectF soundBtn = new RectF();
+
+    // Звук
+    private boolean soundOn = true;
+    private AudioTrack musicTrack;
+    private volatile boolean musicPlaying = false;
+    private Thread musicThread;
 
     private static final int ST_BOTTOM = 0;
     private static final int ST_HINGE = 1;
@@ -51,12 +59,12 @@ class GameView extends View {
     private static final int ST_SPEAKERS = 9;
     private static final int ST_PADS = 10;
     private static final int ST_BUTTONS = 11;
-    private static final int ST_STYLUS = 12;
     private static final int ST_FLASH = 13;
     private static final int ST_DONE = 14;
     private static final int ST_POWERED = 15;
     private static final int ST_PACK = 16;
-    private static final int ST_SOLD = 17;
+    private static final int ST_CLOSED = 17;
+    private static final int ST_SOLD = 18;
 
     static class DragPart {
         String id, name;
@@ -64,10 +72,7 @@ class GameView extends View {
         boolean placed;
         RectF target = new RectF();
         DragPart(String id, String name, float w, float h) {
-            this.id = id;
-            this.name = name;
-            this.w = w;
-            this.h = h;
+            this.id = id; this.name = name; this.w = w; this.h = h;
         }
     }
 
@@ -93,6 +98,7 @@ class GameView extends View {
     private final RectF caseRect = new RectF();
     private final RectF panelRect = new RectF();
     private final RectF tableRect = new RectF();
+    private final RectF boxRect = new RectF();
     private final RectF powerBtnRect = new RectF();
     private final RectF packBtnRect = new RectF();
     private final List<float[]> screwPoints = new ArrayList<>();
@@ -107,12 +113,10 @@ class GameView extends View {
     private float swipeDx = 0f;
     private float swipeStartX = 0f;
     private float swipeStartY = 0f;
-    private float swipeDy = 0f;
     private boolean powered = false;
 
-    private float packAnim = 0f;
+    private float boxLidAnim = 1f;
     private float moneyAnim = 0f;
-    private int pressedButton = -1;
 
     public GameView(Context ctx) {
         super(ctx);
@@ -138,13 +142,118 @@ class GameView extends View {
         parts.add(new DragPart("btnR", "R", 34f, 18f));
         parts.add(new DragPart("btnSel", "SELECT", 32f, 15f));
         parts.add(new DragPart("btnStart", "START", 32f, 15f));
-        parts.add(new DragPart("stylus", "СТИЛУС", 90f, 9f));
+        parts.add(new DragPart("charger", "ЗАРЯДКА", 90f, 40f));
+        parts.add(new DragPart("cartridge", "КАРТРИДЖ", 70f, 50f));
+        parts.add(new DragPart("stylus", "СТИЛУС", 90f, 10f));
+
+        initAudio();
     }
 
-    private boolean isDragStage(int s) {
+    // ================= АУДИО (без файлов, через AudioTrack) =================
+    private void initAudio() {
+        startMusicLoop();
+    }
+
+    private void startMusicLoop() {
+        if (musicThread != null && musicThread.isAlive()) return;
+        musicPlaying = true;
+        musicThread = new Thread(() -> {
+            int sampleRate = 22050;
+            int bufSize = AudioTrack.getMinBufferSize(sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (bufSize <= 0) bufSize = 2048;
+            AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build())
+                    .setBufferSizeInBytes(bufSize * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build();
+            musicTrack = track;
+            track.setVolume(0.12f);
+
+            // Простая фоновая петля: 8 нот, мягкая
+            int[] notes = {262, 294, 330, 392, 440, 392, 330, 294};
+            int noteLen = sampleRate / 2; // 0.5 сек
+            short[] buf = new short[noteLen];
+            track.play();
+            int idx = 0;
+            while (musicPlaying) {
+                if (!soundOn) {
+                    try { Thread.sleep(120); } catch (InterruptedException e) { break; }
+                    continue;
+                }
+                int freq = notes[idx % notes.length];
+                for (int i = 0; i < noteLen; i++) {
+                    double t = (double) i / sampleRate;
+                    double env = 1.0 - (double) i / noteLen;
+                    double v = Math.sin(2 * Math.PI * freq * t) * 0.35
+                            + Math.sin(2 * Math.PI * freq * 2 * t) * 0.12;
+                    buf[i] = (short) (v * env * 12000);
+                }
+                track.write(buf, 0, noteLen);
+                idx++;
+            }
+            try { track.stop(); track.release(); } catch (Exception ignored) {}
+        });
+        musicThread.setDaemon(true);
+        musicThread.start();
+    }
+
+    // Короткий звук действия (не блокирует UI-поток)
+    private void playTone(final int freq, final int ms) {
+        if (!soundOn) return;
+        new Thread(() -> {
+            int sr = 22050;
+            int len = sr * ms / 1000;
+            short[] buf = new short[len];
+            for (int i = 0; i < len; i++) {
+                double t = (double) i / sr;
+                double env = 1.0 - (double) i / len;
+                double v = Math.sin(2 * Math.PI * freq * t) * 0.6;
+                buf[i] = (short) (v * env * 16000);
+            }
+            AudioTrack track = new AudioTrack.Builder()
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build())
+                    .setAudioFormat(new AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sr)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build())
+                    .setBufferSizeInBytes(len * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build();
+            track.write(buf, 0, len);
+            track.play();
+            try { Thread.sleep(ms + 50); } catch (InterruptedException ignored) {}
+            try { track.stop(); track.release(); } catch (Exception ignored) {}
+        }).start();
+    }
+
+    private void playClick() { playTone(880, 60); }
+    private void playScrew() { playTone(320, 80); }
+    private void playWire() { playTone(660, 90); }
+    private void playPlace() { playTone(520, 70); }
+    private void playFlash() { playTone(740, 70); }
+    private void playPowerOn() { playTone(440, 180); playTone(660, 220); }
+    private void playPowerOff() { playTone(330, 180); }
+    private void playPack() { playTone(260, 140); }
+    private void playSell() { playTone(880, 160); playTone(1100, 220); }
+
+    // ================= ГЕОМЕТРИЯ / ЛОГИКА =================
+    private boolean isBuildDrag(int s) {
         return s == ST_BOTTOM || s == ST_HINGE || s == ST_TOP || s == ST_TOP_SCREEN
                 || s == ST_BOARD || s == ST_BATTERY || s == ST_BOTTOM_SCREEN
-                || s == ST_SPEAKERS || s == ST_PADS || s == ST_BUTTONS || s == ST_STYLUS;
+                || s == ST_SPEAKERS || s == ST_PADS || s == ST_BUTTONS;
     }
 
     private List<String> currentDragIds(int s) {
@@ -164,7 +273,11 @@ class GameView extends View {
         else if (s == ST_BUTTONS) {
             r.add("btnDpad"); r.add("btnABXY"); r.add("btnL");
             r.add("btnR"); r.add("btnSel"); r.add("btnStart");
-        } else if (s == ST_STYLUS) r.add("stylus");
+        } else if (s == ST_PACK) {
+            if (!getPart("charger").placed) r.add("charger");
+            else if (!getPart("cartridge").placed) r.add("cartridge");
+            else r.add("stylus");
+        }
         return r;
     }
 
@@ -173,47 +286,45 @@ class GameView extends View {
         if (stage == ST_HINGE) return "2. Шарнир по центру";
         if (stage == ST_TOP) return "3. Верхняя часть";
         if (stage == ST_TOP_SCREEN) return "4. Верхний экран + шлейф";
-        if (stage == ST_BOARD) return "5. Установи плату в углубление";
-        if (stage == ST_SCREW) return "6. Закрути винты на плате (" + screwsDone + "/" + screwCount + ") — в любом порядке";
-        if (stage == ST_BATTERY) return "7. Поставь батарею в левое углубление";
-        if (stage == ST_WIRES) return "8. Проведи красный и синий провода (" + wireDone + "/" + wireCount + ")";
-        if (stage == ST_BOTTOM_SCREEN) return "9. Установи нижний экран";
-        if (stage == ST_SPEAKERS) {
-            return getPart("speakerL").placed
-                    ? "10. Установи ДИНАМИК ПРАВЫЙ"
-                    : "10. Установи ДИНАМИК ЛЕВЫЙ";
-        }
-        if (stage == ST_PADS) return "11. Поставь панели кнопок";
-        if (stage == ST_BUTTONS) return "12. Установи кнопки";
-        if (stage == ST_STYLUS) return "13. Положи стилус";
-        if (stage == ST_FLASH) return "14. Прошивка (" + flashProgress + "/" + flashNeed + ")";
+        if (stage == ST_BOARD) return "5. Установи плату";
+        if (stage == ST_SCREW) return "6. Закрути винты (" + screwsDone + "/" + screwCount + ")";
+        if (stage == ST_BATTERY) return "7. Батарея в левое углубление";
+        if (stage == ST_WIRES) return "8. Провода: красный и синий (" + wireDone + "/" + wireCount + ")";
+        if (stage == ST_BOTTOM_SCREEN) return "9. Нижний экран";
+        if (stage == ST_SPEAKERS) return getPart("speakerL").placed
+                ? "10. Динамик правый" : "10. Динамик левый";
+        if (stage == ST_PADS) return "11. Панели кнопок";
+        if (stage == ST_BUTTONS) return "12. Кнопки (триггеры L/R снизу)";
+        if (stage == ST_FLASH) return "13. Прошивка (" + flashProgress + "/" + flashNeed + ")";
         if (stage == ST_DONE) return "Готово! Нажми ВКЛЮЧИТЬ";
         if (stage == ST_POWERED) return powered
-                ? "Рабочий стол: свайп — листать, кнопки — нажимать, POWER — выкл"
-                : "Консоль выключена. POWER — включить · УПАКОВАТЬ — в коробку";
-        if (stage == ST_PACK) return "Упаковка: кладём кабель и картридж, закрываем коробку...";
-        if (stage == ST_SOLD) return "Свайп вверх по коробке — продать за $100";
+                ? "Рабочий стол: свайп листает · POWER снизу — выкл"
+                : "Выключено. POWER снизу — вкл · УПАКОВАТЬ — собрать коробку";
+        if (stage == ST_PACK) {
+            if (!getPart("charger").placed) return "КОМПЛЕКТ: положи ЗАРЯДКУ в коробку";
+            if (!getPart("cartridge").placed) return "КОМПЛЕКТ: положи КАРТРИДЖ в коробку";
+            return "КОМПЛЕКТ: положи СТИЛУС в коробку";
+        }
+        if (stage == ST_CLOSED) return "Свайп вверх по коробке — продать";
+        if (stage == ST_SOLD) return "Продано! +$100";
         return "";
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        cachedW = w;
-        cachedH = h;
+        cachedW = w; cachedH = h;
 
         panelRect.set(w * 0.72f, h * 0.04f, w * 0.98f, h * 0.96f);
         tableRect.set(0f, h * 0.68f, w, h);
 
         float cw = w * 0.46f;
         float ch = h * 0.60f;
-        float left = w * 0.12f;
-        float top = h * 0.12f;
-        caseRect.set(left, top, left + cw, top + ch);
+        caseRect.set(w * 0.12f, h * 0.12f, w * 0.12f + cw, h * 0.12f + ch);
 
         playBtn.set(w * 0.28f, h * 0.62f, w * 0.72f, h * 0.76f);
+        soundBtn.set(w * 0.90f, h * 0.04f, w * 0.97f, h * 0.12f);
 
-        // Кэшируем шейдеры один раз
         bgWallShader = new LinearGradient(0, 0, 0, h * 0.68f,
                 Color.rgb(168, 174, 184), Color.rgb(122, 128, 140), Shader.TileMode.CLAMP);
         bgTableShader = new LinearGradient(0, h * 0.68f, 0, h,
@@ -240,9 +351,8 @@ class GameView extends View {
         pulseAnim.setRepeatMode(ValueAnimator.REVERSE);
         pulseAnim.addUpdateListener(a -> {
             time = (float) a.getAnimatedValue();
-            // Оптимизация: перерисовываем только если пульсация реально видна
             if (inMenu || stage == ST_FLASH || stage == ST_DONE
-                    || stage == ST_POWERED || stage == ST_PACK || stage == ST_SOLD) {
+                    || stage == ST_POWERED || stage == ST_PACK || stage == ST_CLOSED) {
                 invalidate();
             }
         });
@@ -284,30 +394,33 @@ class GameView extends View {
                 c.left + c.width()*0.24f, c.bottom - lowH*0.16f);
         setTarget("btnABXY", c.right - c.width()*0.24f, lowTop + lowH*0.16f,
                 c.right - c.width()*0.04f, c.bottom - lowH*0.16f);
-        setTarget("btnL", c.left + c.width()*0.10f, c.top + c.height()*0.02f,
-                c.left + c.width()*0.22f, c.top + c.height()*0.07f);
-        setTarget("btnR", c.right - c.width()*0.22f, c.top + c.height()*0.02f,
-                c.right - c.width()*0.10f, c.top + c.height()*0.07f);
-        setTarget("btnSel", c.centerX() - c.width()*0.18f, c.bottom - lowH*0.14f,
-                c.centerX() - c.width()*0.02f, c.bottom - lowH*0.06f);
-        setTarget("btnStart", c.centerX() + c.width()*0.02f, c.bottom - lowH*0.14f,
-                c.centerX() + c.width()*0.18f, c.bottom - lowH*0.06f);
-        setTarget("stylus", c.right - c.width()*0.22f, c.bottom - c.height()*0.12f,
-                c.right - c.width()*0.04f, c.bottom - c.height()*0.08f);
 
-        powerBtnRect.set(c.right - c.width()*0.06f, lowTop + lowH*0.06f,
-                c.right - c.width()*0.01f, lowTop + lowH*0.16f);
-        packBtnRect.set(c.left + c.width()*0.20f, lowTop + lowH*0.82f,
-                c.right - c.width()*0.20f, lowTop + lowH*0.94f);
+        setTarget("btnL", c.left + c.width()*0.16f, lowTop - lowH*0.02f,
+                c.left + c.width()*0.32f, lowTop + lowH*0.10f);
+        setTarget("btnR", c.right - c.width()*0.32f, lowTop - lowH*0.02f,
+                c.right - c.width()*0.16f, lowTop + lowH*0.10f);
+        setTarget("btnSel", c.centerX() - c.width()*0.20f, c.bottom - lowH*0.14f,
+                c.centerX() - c.width()*0.02f, c.bottom - lowH*0.05f);
+        setTarget("btnStart", c.centerX() + c.width()*0.02f, c.bottom - lowH*0.14f,
+                c.centerX() + c.width()*0.20f, c.bottom - lowH*0.05f);
+
+        powerBtnRect.set(c.centerX() - c.width()*0.06f, c.bottom - lowH*0.12f,
+                c.centerX() + c.width()*0.06f, c.bottom - lowH*0.02f);
+        packBtnRect.set(c.left + c.width()*0.20f, c.bottom - lowH*0.28f,
+                c.right - c.width()*0.20f, c.bottom - lowH*0.16f);
+
+        boxRect.set(c.left + c.width()*0.05f, lowTop + lowH*0.06f,
+                c.right - c.width()*0.05f, c.bottom - lowH*0.06f);
+        setTarget("charger", boxRect.left + 8f, boxRect.bottom - 60f,
+                boxRect.left + boxRect.width()*0.36f, boxRect.bottom - 8f);
+        setTarget("cartridge", boxRect.centerX() - 25f, boxRect.top + 8f,
+                boxRect.centerX() + 25f, boxRect.top + 65f);
+        setTarget("stylus", boxRect.right - boxRect.width()*0.36f, boxRect.bottom - 40f,
+                boxRect.right - 8f, boxRect.bottom - 8f);
     }
 
     private void setTarget(String id, float l, float t, float r, float b) {
-        for (DragPart p : parts) {
-            if (p.id.equals(id)) {
-                p.target.set(l, t, r, b);
-                return;
-            }
-        }
+        for (DragPart p : parts) if (p.id.equals(id)) { p.target.set(l, t, r, b); return; }
     }
 
     private void layoutParts() {
@@ -360,37 +473,31 @@ class GameView extends View {
         flashTargetIndex = rnd.nextInt(flashSymbols.size());
     }
 
+    // ================= ГРАФИКА =================
     private void drawDetailedBackground(Canvas canvas, float w, float h) {
         paint.setShader(bgWallShader);
         canvas.drawRect(0, 0, w, h * 0.68f, paint);
         paint.setShader(null);
 
-        // Обои (лёгкая штриховка)
         paint.setColor(Color.argb(18, 255, 255, 255));
         for (float sx = 0; sx < w; sx += w * 0.09f) {
             canvas.drawRect(sx, 0, sx + 2f, h * 0.68f, paint);
         }
 
-        // Плинтус
         paint.setColor(Color.rgb(90, 96, 108));
         canvas.drawRect(0, h * 0.645f, w, h * 0.68f, paint);
         paint.setColor(Color.rgb(125, 132, 146));
         canvas.drawRect(0, h * 0.645f, w, h * 0.655f, paint);
-        paint.setColor(Color.argb(70, 0, 0, 0));
-        canvas.drawRect(0, h * 0.672f, w, h * 0.68f, paint);
 
-        // Стол
         paint.setShader(bgTableShader);
         canvas.drawRect(tableRect, paint);
         paint.setShader(null);
 
-        // Передняя кромка
         paint.setColor(Color.rgb(200, 152, 108));
         canvas.drawRect(0, h * 0.68f, w, h * 0.71f, paint);
         paint.setColor(Color.argb(55, 0, 0, 0));
         canvas.drawRect(0, h * 0.71f, w * 0.72f, h * 0.72f, paint);
 
-        // Прожилки (мало, чтобы не грузить CPU)
         paint.setColor(Color.argb(35, 60, 38, 20));
         for (int i = 0; i < 8; i++) {
             float y = h * 0.73f + i * (h * 0.03f);
@@ -399,19 +506,23 @@ class GameView extends View {
         }
     }
 
+    private void drawSoundButton(Canvas canvas) {
+        paint.setColor(soundOn ? Color.rgb(70, 180, 255) : Color.rgb(90, 96, 110));
+        canvas.drawRoundRect(soundBtn, 8f, 8f, paint);
+        paint.setColor(Color.WHITE);
+        paint.setTextSize(getHeight() * 0.045f);
+        canvas.drawText(soundOn ? "♪" : "✕", soundBtn.centerX() - 10f, soundBtn.centerY() + 10f, paint);
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         if (!layoutReady) return;
 
-        if (inMenu) {
-            drawMenu(canvas);
-            return;
-        }
+        if (inMenu) { drawMenu(canvas); return; }
 
         float w = getWidth(), h = getHeight();
         drawDetailedBackground(canvas, w, h);
 
-        // Панель деталей
         paint.setShader(panelShader);
         canvas.drawRect(panelRect, paint);
         paint.setShader(null);
@@ -421,11 +532,10 @@ class GameView extends View {
         canvas.drawRect(panelRect.left, panelRect.top, panelRect.left + 3f, panelRect.bottom, paint);
 
         paint.setColor(Color.WHITE);
-        paint.setTextSize(h * 0.055f);
-        canvas.drawText("ДЕТАЛИ", panelRect.left + 18f, panelRect.top + h * 0.075f, paint);
-        paint.setColor(Color.rgb(180, 190, 210));
-        paint.setTextSize(h * 0.03f);
-        canvas.drawText("СТОЛ", 18f, h * 0.96f, paint);
+        paint.setTextSize(h * 0.052f);
+        String panelTitle = (stage == ST_PACK || stage == ST_CLOSED || stage == ST_SOLD)
+                ? "КОМПЛЕКТ" : "ДЕТАЛИ";
+        canvas.drawText(panelTitle, panelRect.left + 16f, panelRect.top + h * 0.075f, paint);
 
         // Подсказка
         paint.setColor(Color.argb(70, 120, 180, 255));
@@ -434,8 +544,10 @@ class GameView extends View {
         paint.setTextSize(h * 0.030f);
         canvas.drawText(hintText(), 22f, h * 0.08f, paint);
 
-        if (stage == ST_PACK) {
-            drawPackScene(canvas, w, h);
+        drawSoundButton(canvas);
+
+        if (stage == ST_PACK || stage == ST_CLOSED) {
+            drawPackBuild(canvas, w, h);
             return;
         }
         if (stage == ST_SOLD) {
@@ -465,7 +577,6 @@ class GameView extends View {
         drawPartIfPlaced(canvas, "btnR");
         drawPartIfPlaced(canvas, "btnSel");
         drawPartIfPlaced(canvas, "btnStart");
-        drawPartIfPlaced(canvas, "stylus");
 
         if (dragging && dragIndex >= 0) {
             DragPart p = parts.get(dragIndex);
@@ -478,9 +589,7 @@ class GameView extends View {
         }
 
         List<String> ids = currentDragIds(stage);
-        for (DragPart p : parts) {
-            if (!p.placed && ids.contains(p.id)) drawDraggable(canvas, p);
-        }
+        for (DragPart p : parts) if (!p.placed && ids.contains(p.id)) drawDraggable(canvas, p);
 
         if (stage == ST_FLASH) drawFlashOverlay(canvas, w, h);
         if (stage == ST_DONE) drawDoneButton(canvas, w, h);
@@ -502,7 +611,6 @@ class GameView extends View {
         paint.setColor(Color.argb((int)(40 + 40 * time), 70, 180, 255));
         canvas.drawRoundRect(new RectF(playBtn.left - 6f, playBtn.top - 6f,
                 playBtn.right + 6f, playBtn.bottom + 6f), 16f, 16f, paint);
-
         paint.setShader(playShader);
         canvas.drawRoundRect(playBtn, 14f, 14f, paint);
         paint.setShader(null);
@@ -512,13 +620,14 @@ class GameView extends View {
         paint.setColor(Color.WHITE);
         paint.setTextSize(h * 0.07f);
         canvas.drawText("ИГРАТЬ", playBtn.left + h * 0.15f, playBtn.centerY() + h * 0.025f, paint);
+
+        drawSoundButton(canvas);
     }
 
     private void drawPowerMode(Canvas canvas, float w, float h) {
         RectF c = caseRect;
         float lowTop = c.top + c.height() * 0.52f;
 
-        // Верхняя часть
         RectF top = new RectF(c.left + c.width()*0.04f, c.top, c.right - c.width()*0.04f, c.top + c.height()*0.47f);
         shadow.setColor(Color.argb(120, 0, 0, 0));
         canvas.drawRoundRect(new RectF(top.left + 6f, top.top + 8f, top.right + 6f, top.bottom + 8f), 16f, 16f, shadow);
@@ -528,13 +637,11 @@ class GameView extends View {
         canvas.drawRoundRect(top, 16f, 16f, stroke);
         drawTopScreenLive(canvas, top);
 
-        // Шарнир
         float midY = c.top + c.height() * 0.50f;
         paint.setColor(Color.rgb(200, 204, 214));
         canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.24f, midY - 6f,
                 c.centerX() + c.width()*0.24f, midY + 6f), 6f, 6f, paint);
 
-        // Нижняя часть
         RectF low = new RectF(c.left, lowTop, c.right, c.bottom);
         shadow.setColor(Color.argb(120, 0, 0, 0));
         canvas.drawRoundRect(new RectF(low.left + 6f, low.top + 10f, low.right + 6f, low.bottom + 10f), 16f, 16f, shadow);
@@ -543,20 +650,12 @@ class GameView extends View {
         paint.setColor(Color.rgb(180, 185, 195));
         canvas.drawRoundRect(low, 16f, 16f, stroke);
 
-        // LED
-        paint.setColor(powered ? Color.rgb(80, 230, 120) : Color.rgb(70, 74, 80));
-        canvas.drawCircle(low.right - 16f, low.top + 14f, 4f, paint);
-        if (powered) {
-            paint.setColor(Color.argb(90, 80, 230, 120));
-            canvas.drawCircle(low.right - 16f, low.top + 14f, 9f + 3f * time, paint);
-        }
-
         drawSpeakersAndPadsPlaced(canvas, c, lowTop);
         drawBottomScreenLive(canvas, c, lowTop);
         drawPowerButton(canvas, powerBtnRect, powered);
+        drawTriggersPlaced(canvas, c, lowTop);
 
         if (!powered) {
-            // Кнопка УПАКОВАТЬ
             shadow.setColor(Color.argb(80, 0, 0, 0));
             canvas.drawRoundRect(new RectF(packBtnRect.left + 3f, packBtnRect.top + 4f,
                     packBtnRect.right + 3f, packBtnRect.bottom + 4f), 9f, 9f, shadow);
@@ -564,66 +663,138 @@ class GameView extends View {
             canvas.drawRoundRect(packBtnRect, 9f, 9f, paint);
             paint.setShader(null);
             paint.setColor(Color.WHITE);
-            paint.setTextSize(h * 0.040f);
+            paint.setTextSize(h * 0.036f);
             canvas.drawText("УПАКОВАТЬ", packBtnRect.centerX() - h * 0.085f,
                     packBtnRect.centerY() + h * 0.012f, paint);
         }
     }
 
-    private void drawPackScene(Canvas canvas, float w, float h) {
-        // Фон остаётся, рисуем коробку по центру
-        float bw = w * 0.42f, bh = h * 0.42f;
-        float bx = w * 0.14f + (w * 0.46f - bw) / 2f;
-        float by = h * 0.18f;
-        RectF box = new RectF(bx, by, bx + bw, by + bh);
+    private void drawTriggersPlaced(Canvas canvas, RectF c, float lowTop) {
+        float lowH = c.bottom - lowTop;
+        RectF l = new RectF(c.left + c.width()*0.16f, lowTop + 2f,
+                c.left + c.width()*0.32f, lowTop + lowH*0.12f);
+        RectF r = new RectF(c.right - c.width()*0.32f, lowTop + 2f,
+                c.right - c.width()*0.16f, lowTop + lowH*0.12f);
+        paint.setColor(Color.rgb(210, 214, 222));
+        canvas.drawRoundRect(l, 6f, 6f, paint);
+        canvas.drawRoundRect(r, 6f, 6f, paint);
+        paint.setColor(Color.rgb(140, 145, 158));
+        stroke.setStrokeWidth(2f);
+        canvas.drawRoundRect(l, 6f, 6f, stroke);
+        canvas.drawRoundRect(r, 6f, 6f, stroke);
+        stroke.setStrokeWidth(3f);
+    }
 
-        // Коробка (задняя часть)
+    private void drawPackBuild(Canvas canvas, float w, float h) {
+        // Коробка
         shadow.setColor(Color.argb(110, 0, 0, 0));
-        canvas.drawRoundRect(new RectF(box.left + 8f, box.top + 10f, box.right + 8f, box.bottom + 10f), 10f, 10f, shadow);
+        canvas.drawRoundRect(new RectF(boxRect.left + 8f, boxRect.top + 10f,
+                boxRect.right + 8f, boxRect.bottom + 10f), 10f, 10f, shadow);
         paint.setColor(Color.rgb(150, 105, 60));
-        canvas.drawRoundRect(box, 10f, 10f, paint);
-        paint.setColor(Color.rgb(120, 82, 45));
-        canvas.drawRoundRect(box, 10f, 10f, stroke);
+        canvas.drawRoundRect(boxRect, 10f, 10f, paint);
+        paint.setColor(Color.rgb(110, 75, 40));
+        canvas.drawRoundRect(boxRect, 10f, 10f, stroke);
 
-        // Внутренности (появляются по packAnim)
-        float p = packAnim;
-        if (p > 0.15f) {
-            // Кабель (синий) внутри коробки
-            paint.setColor(Color.rgb(60, 140, 235));
-            stroke.setStrokeWidth(5f);
-            canvas.drawLine(box.left + 20f, box.centerY(), box.left + 90f, box.centerY() + 20f, stroke);
-            stroke.setStrokeWidth(3f);
+        // Внутренняя часть
+        paint.setColor(Color.rgb(120, 84, 48));
+        canvas.drawRect(boxRect.left + 6f, boxRect.top + 6f,
+                boxRect.right - 6f, boxRect.bottom - 6f, paint);
+
+        // Консоль
+        RectF consoleInBox = new RectF(boxRect.left + 16f, boxRect.top + 16f,
+                boxRect.right - 16f, boxRect.bottom - 70f);
+        paint.setColor(Color.rgb(244, 246, 250));
+        canvas.drawRoundRect(consoleInBox, 10f, 10f, paint);
+        paint.setColor(Color.rgb(180, 185, 195));
+        canvas.drawRoundRect(consoleInBox, 10f, 10f, stroke);
+        paint.setColor(Color.rgb(20, 26, 40));
+        canvas.drawRoundRect(new RectF(consoleInBox.left + 18f, consoleInBox.top + 10f,
+                consoleInBox.right - 18f, consoleInBox.centerY() + 4f), 4f, 4f, paint);
+
+        if (dragging && dragIndex >= 0) {
+            DragPart p = parts.get(dragIndex);
+            paint.setColor(Color.argb((int)(60 + 60 * time), 120, 220, 255));
+            canvas.drawRoundRect(p.target, 6f, 6f, paint);
         }
-        if (p > 0.35f) {
-            // Картридж с игрой (зелёный)
-            RectF cart = new RectF(box.centerX() - 20f, box.top + 30f, box.centerX() + 20f, box.bottom - 30f);
-            paint.setColor(Color.rgb(50, 150, 80));
-            canvas.drawRoundRect(cart, 5f, 5f, paint);
-            paint.setColor(Color.rgb(230, 200, 90));
-            canvas.drawRect(cart.left + 6f, cart.top + 8f, cart.right - 6f, cart.top + 24f, paint);
+
+        if (getPart("charger").placed) drawCharger(canvas, parts.indexOf(getPart("charger")));
+        if (getPart("cartridge").placed) drawCartridge(canvas, parts.indexOf(getPart("cartridge")));
+        if (getPart("stylus").placed) drawStylus(canvas, parts.indexOf(getPart("stylus")));
+
+        // Крышка
+        if (stage == ST_CLOSED) {
+            float lidH = boxRect.height() * (1f - (1f - boxLidAnim) * 0.85f);
+            paint.setColor(Color.rgb(160, 112, 64));
+            canvas.drawRect(boxRect.left, boxRect.top, boxRect.right, boxRect.top + lidH, paint);
+            paint.setColor(Color.rgb(190, 140, 90));
+            canvas.drawRect(boxRect.left, boxRect.top, boxRect.right, boxRect.top + 6f, paint);
+            // Логотип
+            paint.setColor(Color.rgb(240, 230, 200));
+            paint.setTextSize(boxRect.height() * 0.10f);
+            canvas.drawText("FLIPSTATION", boxRect.centerX() - boxRect.width()*0.28f,
+                    boxRect.top + lidH * 0.55f, paint);
+            // Лента
+            paint.setColor(Color.rgb(210, 180, 90));
+            canvas.drawRect(boxRect.centerX() - 3f, boxRect.top, boxRect.centerX() + 3f,
+                    boxRect.top + lidH, paint);
+        } else {
+            // Открытая крышка
+            paint.setColor(Color.rgb(135, 95, 52));
+            canvas.drawRect(boxRect.left - 6f, boxRect.top - boxRect.height()*0.35f,
+                    boxRect.right + 6f, boxRect.top, paint);
+            paint.setColor(Color.rgb(110, 75, 40));
+            canvas.drawRect(boxRect.left - 6f, boxRect.top - boxRect.height()*0.35f,
+                    boxRect.right + 6f, boxRect.top - boxRect.height()*0.35f + 4f, paint);
         }
-        if (p > 0.55f) {
-            // Консоль (белая)
-            paint.setColor(Color.rgb(245, 247, 250));
-            canvas.drawRoundRect(new RectF(box.left + 12f, box.top + 12f, box.right - 12f, box.bottom - 12f), 8f, 8f, paint);
-        }
-        if (p > 0.75f) {
-            // Крышка закрывается (опускается сверху)
-            float lidY = box.top + (box.height() * (1f - (p - 0.75f) / 0.25f));
-            paint.setColor(Color.rgb(170, 120, 70));
-            canvas.drawRect(box.left, box.top, box.right, Math.max(box.top, lidY), paint);
-            paint.setColor(Color.rgb(120, 82, 45));
-            canvas.drawRect(box.left, box.top, box.right, box.top + 4f, paint);
+
+        List<String> ids = currentDragIds(stage);
+        for (DragPart p : parts) {
+            if (!p.placed && ids.contains(p.id)) drawDraggable(canvas, p);
         }
     }
 
+    private void drawCharger(Canvas canvas, int idx) {
+        DragPart p = parts.get(idx);
+        RectF r = p.target;
+        paint.setColor(Color.rgb(40, 44, 56));
+        canvas.drawRoundRect(r, 6f, 6f, paint);
+        paint.setColor(Color.rgb(235, 235, 245));
+        canvas.drawRect(r.left + 6f, r.top + 6f, r.left + 16f, r.bottom - 6f, paint);
+        paint.setColor(Color.rgb(60, 140, 235));
+        stroke.setStrokeWidth(4f);
+        canvas.drawLine(r.left + 18f, r.centerY(), r.right - 8f, r.centerY(), stroke);
+        stroke.setStrokeWidth(3f);
+    }
+
+    private void drawCartridge(Canvas canvas, int idx) {
+        DragPart p = parts.get(idx);
+        RectF r = p.target;
+        paint.setColor(Color.rgb(50, 150, 80));
+        canvas.drawRoundRect(r, 5f, 5f, paint);
+        paint.setColor(Color.rgb(230, 200, 90));
+        canvas.drawRect(r.left + 6f, r.top + 8f, r.right - 6f, r.top + 26f, paint);
+        paint.setColor(Color.rgb(20, 26, 40));
+        canvas.drawRect(r.left + 10f, r.bottom - 16f, r.right - 10f, r.bottom - 8f, paint);
+    }
+
+    private void drawStylus(Canvas canvas, int idx) {
+        DragPart p = parts.get(idx);
+        RectF r = p.target;
+        paint.setColor(Color.rgb(220, 224, 232));
+        canvas.drawRoundRect(r, 4f, 4f, paint);
+        paint.setColor(Color.rgb(120, 124, 136));
+        canvas.drawCircle(r.right - 4f, r.centerY(), 3f, paint);
+    }
+
     private void drawSoldScene(Canvas canvas, float w, float h) {
-        drawPackScene(canvas, w, h);
-        // Текст +$100
+        // Стол пуст — только +$100 и счёт
         float alpha = Math.min(1f, moneyAnim);
         paint.setColor(Color.argb((int)(255 * alpha), 80, 230, 120));
-        paint.setTextSize(h * 0.12f);
-        canvas.drawText("+$100", w * 0.32f, h * 0.30f, paint);
+        paint.setTextSize(h * 0.11f);
+        canvas.drawText("+$100", w * 0.22f, h * 0.32f, paint);
+        paint.setColor(Color.argb((int)(200 * alpha), 255, 255, 255));
+        paint.setTextSize(h * 0.04f);
+        canvas.drawText("На счету: $100", w * 0.22f, h * 0.38f, paint);
     }
 
     private void drawPowerButton(Canvas canvas, RectF r, boolean on) {
@@ -713,17 +884,14 @@ class GameView extends View {
 
     private void drawPartIfPlaced(Canvas canvas, String id) {
         for (DragPart p : parts) {
-            if (p.id.equals(id) && p.placed) {
-                drawPlaced(canvas, p);
-                return;
-            }
+            if (p.id.equals(id) && p.placed) { drawPlaced(canvas, p); return; }
         }
     }
 
     private void drawConsoleBase(Canvas canvas, RectF r) {
-        boolean bottomPlaced = parts.get(0).placed;
-        boolean hingePlaced = parts.get(1).placed;
-        boolean topPlaced = parts.get(2).placed;
+        boolean bottomPlaced = getPart("bottom").placed;
+        boolean hingePlaced = getPart("hinge").placed;
+        boolean topPlaced = getPart("top").placed;
 
         if (!bottomPlaced) {
             paint.setColor(Color.rgb(210, 214, 220));
@@ -807,9 +975,7 @@ class GameView extends View {
     }
 
     private DragPart getPart(String id) {
-        for (DragPart p : parts) {
-            if (p.id.equals(id)) return p;
-        }
+        for (DragPart p : parts) if (p.id.equals(id)) return p;
         return parts.get(0);
     }
 
@@ -876,24 +1042,19 @@ class GameView extends View {
                     c.right - c.width()*0.04f, c.bottom - lowH*0.16f);
             drawFaceButtons(canvas, rightPad.centerX(), rightPad.centerY(), 1f);
         } else if (p.id.equals("btnL")) {
-            drawShoulder(canvas, c.left + c.width()*0.10f, c.top + c.height()*0.02f,
-                    c.left + c.width()*0.22f, c.top + c.height()*0.07f);
+            drawShoulder(canvas, c.left + c.width()*0.16f, lowTop + 2f,
+                    c.left + c.width()*0.32f, lowTop + lowH*0.12f);
         } else if (p.id.equals("btnR")) {
-            drawShoulder(canvas, c.right - c.width()*0.22f, c.top + c.height()*0.02f,
-                    c.right - c.width()*0.10f, c.top + c.height()*0.07f);
+            drawShoulder(canvas, c.right - c.width()*0.32f, lowTop + 2f,
+                    c.right - c.width()*0.16f, lowTop + lowH*0.12f);
         } else if (p.id.equals("btnSel")) {
             paint.setColor(Color.rgb(190, 194, 204));
-            canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.18f, c.bottom - lowH*0.14f,
-                    c.centerX() - c.width()*0.02f, c.bottom - lowH*0.06f), 4f, 4f, paint);
+            canvas.drawRoundRect(new RectF(c.centerX() - c.width()*0.20f, c.bottom - lowH*0.14f,
+                    c.centerX() - c.width()*0.02f, c.bottom - lowH*0.05f), 4f, 4f, paint);
         } else if (p.id.equals("btnStart")) {
             paint.setColor(Color.rgb(190, 194, 204));
             canvas.drawRoundRect(new RectF(c.centerX() + c.width()*0.02f, c.bottom - lowH*0.14f,
-                    c.centerX() + c.width()*0.18f, c.bottom - lowH*0.06f), 4f, 4f, paint);
-        } else if (p.id.equals("stylus")) {
-            float sx = c.right - c.width()*0.22f, sy = c.bottom - c.height()*0.12f;
-            float ex = c.right - c.width()*0.04f, ey = c.bottom - c.height()*0.08f;
-            paint.setColor(Color.rgb(200, 204, 214));
-            canvas.drawRoundRect(new RectF(sx, sy, ex, ey), 4f, 4f, paint);
+                    c.centerX() + c.width()*0.20f, c.bottom - lowH*0.05f), 4f, 4f, paint);
         }
     }
 
@@ -955,6 +1116,23 @@ class GameView extends View {
         canvas.drawRoundRect(r, 9f, 9f, paint);
         paint.setColor(Color.rgb(110, 118, 145));
         canvas.drawRoundRect(r, 9f, 9f, stroke);
+
+        if (p.id.equals("charger")) {
+            paint.setColor(Color.rgb(40, 44, 56));
+            canvas.drawRoundRect(new RectF(r.left + 6f, r.top + 6f, r.right - 20f, r.bottom - 6f), 4f, 4f, paint);
+            paint.setColor(Color.rgb(60, 140, 235));
+            stroke.setStrokeWidth(3f);
+            canvas.drawLine(r.left + 26f, r.centerY(), r.right - 8f, r.centerY(), stroke);
+            stroke.setStrokeWidth(3f);
+        } else if (p.id.equals("cartridge")) {
+            paint.setColor(Color.rgb(50, 150, 80));
+            canvas.drawRoundRect(new RectF(r.left + 4f, r.top + 4f, r.right - 4f, r.bottom - 4f), 4f, 4f, paint);
+            paint.setColor(Color.rgb(230, 200, 90));
+            canvas.drawRect(r.left + 10f, r.top + 10f, r.right - 10f, r.top + 24f, paint);
+        } else if (p.id.equals("stylus")) {
+            paint.setColor(Color.rgb(200, 204, 214));
+            canvas.drawRoundRect(new RectF(r.left + 4f, r.centerY() - 4f, r.right - 4f, r.centerY() + 4f), 4f, 4f, paint);
+        }
         paint.setColor(Color.rgb(230, 235, 245));
         paint.setTextSize(11f);
         canvas.drawText(p.name, r.left, r.top - 5f, paint);
@@ -1041,17 +1219,88 @@ class GameView extends View {
         canvas.drawText("ПРОШИВКА: " + flashProgress + "/" + flashNeed, pbLeft, pbTop - 10f, paint);
     }
 
+    // ================= ВЗАИМОДЕЙСТВИЕ =================
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         float x = event.getX(), y = event.getY();
         curX = x; curY = y;
         int action = event.getAction();
 
+        if (soundBtn.contains(x, y) && action == MotionEvent.ACTION_UP) {
+            soundOn = !soundOn;
+            invalidate();
+            return true;
+        }
+
         if (inMenu) {
             if (action == MotionEvent.ACTION_UP && playBtn.contains(x, y)) {
+                playClick();
                 inMenu = false;
                 layoutParts();
                 invalidate();
+            }
+            return true;
+        }
+
+        if (stage == ST_SOLD) return true;
+
+        if (stage == ST_CLOSED) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                swipeStartY = y;
+                swipeStartX = x;
+            } else if (action == MotionEvent.ACTION_UP) {
+                if (swipeStartY - y > 40f) {
+                    playSell();
+                    stage = ST_SOLD;
+                    moneyAnim = 0f;
+                    animateMoney();
+                }
+            }
+            return true;
+        }
+
+        if (stage == ST_PACK) {
+            if (action == MotionEvent.ACTION_DOWN) {
+                List<String> ids = currentDragIds(stage);
+                for (int i = parts.size() - 1; i >= 0; i--) {
+                    DragPart p = parts.get(i);
+                    if (p.placed || !ids.contains(p.id)) continue;
+                    if (x >= p.x - 12 && x <= p.x + p.w + 12 && y >= p.y - 12 && y <= p.y + p.h + 12) {
+                        dragIndex = i;
+                        dragDx = x - p.x;
+                        dragDy = y - p.y;
+                        dragging = true;
+                        break;
+                    }
+                }
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (dragging && dragIndex >= 0) {
+                    DragPart p = parts.get(dragIndex);
+                    p.x = x - dragDx;
+                    p.y = y - dragDy;
+                    invalidate();
+                }
+            } else if (action == MotionEvent.ACTION_UP) {
+                if (dragging && dragIndex >= 0) {
+                    DragPart p = parts.get(dragIndex);
+                    float px = p.x + p.w / 2f, py = p.y + p.h / 2f;
+                    RectF t = p.target;
+                    if (px >= t.left - 24f && px <= t.right + 24f
+                            && py >= t.top - 24f && py <= t.bottom + 24f) {
+                        p.placed = true;
+                        playPlace();
+                        if (getPart("charger").placed && getPart("cartridge").placed
+                                && getPart("stylus").placed) {
+                            playPack();
+                            stage = ST_CLOSED;
+                            animateLid();
+                        }
+                        layoutParts();
+                    }
+                    dragIndex = -1;
+                    dragging = false;
+                    invalidate();
+                }
             }
             return true;
         }
@@ -1060,48 +1309,32 @@ class GameView extends View {
             if (action == MotionEvent.ACTION_DOWN) {
                 if (powerBtnRect.contains(x, y)) {
                     powered = !powered;
+                    if (powered) playPowerOn(); else playPowerOff();
                     invalidate();
                     return true;
                 }
                 if (!powered && packBtnRect.contains(x, y)) {
+                    playClick();
                     stage = ST_PACK;
-                    animatePack();
+                    layoutParts();
+                    invalidate();
                     return true;
                 }
                 swipeStartX = x;
                 swipeStartY = y;
                 swipeDx = 0;
-                swipeDy = 0;
             } else if (action == MotionEvent.ACTION_MOVE) {
                 swipeDx = x - swipeStartX;
-                swipeDy = y - swipeStartY;
             } else if (action == MotionEvent.ACTION_UP) {
                 if (powered && Math.abs(swipeDx) > 40f) {
                     homePage += swipeDx < 0 ? 1 : -1;
                     homePage = Math.max(0, Math.min(2, homePage));
+                    playClick();
                 }
                 swipeDx = 0f;
-                swipeDy = 0f;
                 invalidate();
             }
             return true;
-        }
-
-        if (stage == ST_SOLD) {
-            // Свайп вверх по коробке — продать
-            if (action == MotionEvent.ACTION_DOWN) {
-                swipeStartY = y;
-                swipeStartX = x;
-            } else if (action == MotionEvent.ACTION_UP) {
-                if (swipeStartY - y > 40f) {
-                    animateMoney();
-                }
-            }
-            return true;
-        }
-
-        if (stage == ST_PACK) {
-            return true; // анимация сама перейдёт в ST_SOLD
         }
 
         if (action == MotionEvent.ACTION_DOWN) {
@@ -1109,13 +1342,14 @@ class GameView extends View {
                 RectF btn = new RectF(getWidth() * 0.20f, getHeight() * 0.80f,
                         getWidth() * 0.60f, getHeight() * 0.88f);
                 if (btn.contains(x, y)) {
+                    playPowerOn();
                     stage = ST_POWERED;
                     powered = true;
                     invalidate();
                 }
                 return true;
             }
-            if (isDragStage(stage)) {
+            if (isBuildDrag(stage)) {
                 List<String> ids = currentDragIds(stage);
                 for (int i = parts.size() - 1; i >= 0; i--) {
                     DragPart p = parts.get(i);
@@ -1135,6 +1369,7 @@ class GameView extends View {
                     if (Math.hypot(x - sx, y - sy) < 18f) {
                         screwDone[i] = true;
                         screwsDone++;
+                        playScrew();
                         if (screwsDone >= screwCount) {
                             stage = ST_BATTERY;
                             layoutParts();
@@ -1166,6 +1401,7 @@ class GameView extends View {
                     int idx = row * cols + col;
                     if (idx == flashTargetIndex) {
                         flashProgress++;
+                        playFlash();
                         if (flashProgress >= flashNeed) stage = ST_DONE;
                         else generateFlashGrid();
                         invalidate();
@@ -1192,6 +1428,7 @@ class GameView extends View {
                 float ex = wireEnd.get(activeWire)[0], ey = wireEnd.get(activeWire)[1];
                 if (Math.hypot(x - ex, y - ey) < 36f) {
                     wireDone++;
+                    playWire();
                     if (wireDone >= wireCount) {
                         stage = ST_BOTTOM_SCREEN;
                         layoutParts();
@@ -1204,26 +1441,20 @@ class GameView extends View {
         return true;
     }
 
-    private void animatePack() {
-        packAnim = 0f;
+    private void animateLid() {
+        boxLidAnim = 0f;
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(1600);
+        a.setDuration(700);
         a.addUpdateListener(anim -> {
-            packAnim = (float) anim.getAnimatedValue();
+            boxLidAnim = (float) anim.getAnimatedValue();
             invalidate();
         });
         a.start();
-        // после упаковки переходим к продаже
-        postDelayed(() -> {
-            stage = ST_SOLD;
-            invalidate();
-        }, 1700);
     }
 
     private void animateMoney() {
-        moneyAnim = 0f;
         ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(800);
+        a.setDuration(900);
         a.addUpdateListener(anim -> {
             moneyAnim = (float) anim.getAnimatedValue();
             invalidate();
@@ -1238,13 +1469,11 @@ class GameView extends View {
                 && py >= t.top - 20f && py <= t.bottom + 20f;
         if (ok) {
             p.placed = true;
+            playPlace();
             List<String> ids = currentDragIds(stage);
             boolean anyLeft = false;
             for (DragPart q : parts) {
-                if (ids.contains(q.id) && !q.placed) {
-                    anyLeft = true;
-                    break;
-                }
+                if (ids.contains(q.id) && !q.placed) { anyLeft = true; break; }
             }
             if (!anyLeft) {
                 if (stage == ST_BOTTOM) stage = ST_HINGE;
@@ -1258,12 +1487,18 @@ class GameView extends View {
                     if (getPart("speakerL").placed && getPart("speakerR").placed) stage = ST_PADS;
                 }
                 else if (stage == ST_PADS) stage = ST_BUTTONS;
-                else if (stage == ST_BUTTONS) stage = ST_STYLUS;
-                else if (stage == ST_STYLUS) stage = ST_FLASH;
+                else if (stage == ST_BUTTONS) stage = ST_FLASH;
             }
             layoutParts();
         } else {
             layoutParts();
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        musicPlaying = false;
+        try { if (musicTrack != null) musicTrack.release(); } catch (Exception ignored) {}
     }
 }
